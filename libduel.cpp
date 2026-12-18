@@ -2266,11 +2266,7 @@ LUA_STATIC_FUNCTION(GetFieldGroupCount) {
  * \param playerid, count
  * \return Group
  */
-LUA_STATIC_FUNCTION(GetDecktopGroup) {
-	check_param_count(L, 2);
-	auto playerid = lua_get<uint8_t>(L, 1);
-	if(playerid != 0 && playerid != 1)
-		return 0;
+static int32_t team_decktop_group(lua_State* L, duel* pduel, uint8_t playerid) {
 	const auto available = pduel->game_field->team_deck_available(playerid, LOCATION_DECK);
 	auto& main = pduel->game_field->player[playerid].list_main;
 	const auto count = std::min<size_t>(lua_get<uint32_t>(L, 2), available);
@@ -2279,11 +2275,18 @@ LUA_STATIC_FUNCTION(GetDecktopGroup) {
 	interpreter::pushobject(L, pgroup);
 	return 1;
 }
-LUA_STATIC_FUNCTION(GetDeckbottomGroup) {
+LUA_STATIC_FUNCTION(GetDecktopGroup) {
 	check_param_count(L, 2);
 	auto playerid = lua_get<uint8_t>(L, 1);
 	if(playerid != 0 && playerid != 1)
 		return 0;
+	// Team play: ask whose Deck before taking any card from it (Pot of Duality takes the top
+	// cards before revealing them). Not in activation checks, which cannot wait for an answer.
+	if(lua_isyieldable(L) && pduel->game_field->team_ask_before(playerid))
+		return yieldk({ return team_decktop_group(L, pduel, lua_get<uint8_t>(L, 1)); });
+	return team_decktop_group(L, pduel, playerid);
+}
+static int32_t team_deckbottom_group(lua_State* L, duel* pduel, uint8_t playerid) {
 	const auto available = pduel->game_field->team_deck_available(playerid, LOCATION_DECK, true);
 	auto& main = pduel->game_field->player[playerid].list_main;
 	const auto count = std::min<size_t>(lua_get<uint32_t>(L, 2), available);
@@ -2291,16 +2294,23 @@ LUA_STATIC_FUNCTION(GetDeckbottomGroup) {
 	interpreter::pushobject(L, pgroup);
 	return 1;
 }
+LUA_STATIC_FUNCTION(GetDeckbottomGroup) {
+	check_param_count(L, 2);
+	auto playerid = lua_get<uint8_t>(L, 1);
+	if(playerid != 0 && playerid != 1)
+		return 0;
+	// Team play: ask whose Deck before taking any card from it (Pot of Duality takes the top
+	// cards before revealing them). Not in activation checks, which cannot wait for an answer.
+	if(lua_isyieldable(L) && pduel->game_field->team_ask_before(playerid))
+		return yieldk({ return team_deckbottom_group(L, pduel, lua_get<uint8_t>(L, 1)); });
+	return team_deckbottom_group(L, pduel, playerid);
+}
 /**
  * \brief Duel.GetExtraTopGroup
  * \param playerid, count
  * \return Group
  */
-LUA_STATIC_FUNCTION(GetExtraTopGroup) {
-	check_param_count(L, 2);
-	auto playerid = lua_get<uint8_t>(L, 1);
-	if(playerid != 0 && playerid != 1)
-		return 0;
+static int32_t team_extratop_group(lua_State* L, duel* pduel, uint8_t playerid) {
 	const auto available = pduel->game_field->team_deck_available(playerid, LOCATION_EXTRA);
 	const auto& player = pduel->game_field->player[playerid];
 	auto& extra = player.list_extra;
@@ -2309,6 +2319,17 @@ LUA_STATIC_FUNCTION(GetExtraTopGroup) {
 	auto pgroup = pduel->new_group(begin, begin + count);
 	interpreter::pushobject(L, pgroup);
 	return 1;
+}
+LUA_STATIC_FUNCTION(GetExtraTopGroup) {
+	check_param_count(L, 2);
+	auto playerid = lua_get<uint8_t>(L, 1);
+	if(playerid != 0 && playerid != 1)
+		return 0;
+	// Team play: ask whose Deck before taking any card from it (Pot of Duality takes the top
+	// cards before revealing them). Not in activation checks, which cannot wait for an answer.
+	if(lua_isyieldable(L) && pduel->game_field->team_ask_before(playerid))
+		return yieldk({ return team_extratop_group(L, pduel, lua_get<uint8_t>(L, 1)); });
+	return team_extratop_group(L, pduel, playerid);
 }
 /**
 * \brief Duel.GetMatchingGroup
