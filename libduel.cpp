@@ -1166,19 +1166,19 @@ LUA_STATIC_FUNCTION(Win) {
 	if (playerid != 0 && playerid != 1 && playerid != 2)
 		return 0;
 	if (playerid == 0) {
-		if (pduel->game_field->is_player_affected_by_effect(1, EFFECT_CANNOT_LOSE_EFFECT))
+		if (pduel->game_field->team_cannot_lose(1, EFFECT_CANNOT_LOSE_EFFECT))
 			return 0;
 	}
 	else if (playerid == 1) {
-		if (pduel->game_field->is_player_affected_by_effect(0, EFFECT_CANNOT_LOSE_EFFECT))
+		if (pduel->game_field->team_cannot_lose(0, EFFECT_CANNOT_LOSE_EFFECT))
 			return 0;
 	}
 	else {
-		if (pduel->game_field->is_player_affected_by_effect(0, EFFECT_CANNOT_LOSE_EFFECT) && pduel->game_field->is_player_affected_by_effect(1, EFFECT_CANNOT_LOSE_EFFECT))
+		if (pduel->game_field->team_cannot_lose(0, EFFECT_CANNOT_LOSE_EFFECT) && pduel->game_field->team_cannot_lose(1, EFFECT_CANNOT_LOSE_EFFECT))
 			return 0;
-		else if (pduel->game_field->is_player_affected_by_effect(0, EFFECT_CANNOT_LOSE_EFFECT))
+		else if (pduel->game_field->team_cannot_lose(0, EFFECT_CANNOT_LOSE_EFFECT))
 			playerid = 0;
-		else if (pduel->game_field->is_player_affected_by_effect(1, EFFECT_CANNOT_LOSE_EFFECT))
+		else if (pduel->game_field->team_cannot_lose(1, EFFECT_CANNOT_LOSE_EFFECT))
 			playerid = 1;
 	}
 	if (pduel->game_field->core.win_player == 5) {

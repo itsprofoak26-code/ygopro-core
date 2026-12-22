@@ -533,7 +533,7 @@ bool field::process(Processors::PhaseEvent& arg) {
 		uint8_t over_duelist = DUELIST_ANY;
 		if(is_team_play()) {
 			// Team play: the hand size limit applies to each duelist separately
-			for(uint8_t d = 0; d < 2 && over_duelist == DUELIST_ANY; ++d) {
+			for(uint8_t d = 0; d < team_size[infos.turn_player] && over_duelist == DUELIST_ANY; ++d) {
 				auto dcount = static_cast<int32_t>(get_duelist_count(infos.turn_player, LOCATION_HAND, d));
 				if(dcount > limit) {
 					over_duelist = d;
@@ -3400,8 +3400,8 @@ bool field::process(Processors::Turn& arg) {
 			if(count > 0) {
 				if(is_team_play()) {
 					// Team play: both duelists draw
-					draw(nullptr, REASON_RULE, turn_player, turn_player, count, 0);
-					draw(nullptr, REASON_RULE, turn_player, turn_player, count, 1);
+					for(uint8_t d = 0; d < team_size[turn_player]; ++d)
+						draw(nullptr, REASON_RULE, turn_player, turn_player, count, d);
 				} else {
 					draw(nullptr, REASON_RULE, turn_player, turn_player, count);
 				}
@@ -3855,7 +3855,7 @@ bool field::process(Processors::AddChain& arg) {
 			auto& clit = core.current_chain.back();
 			const uint8_t tp = clit.triggering_player;
 			const uint8_t team = arg.team_choice_stage == 0 ? tp : 1 - tp;
-			if(tp <= 1 && clit.team_choice[team] > 1 && team_choice_needed(clit, team))
+			if(tp <= 1 && clit.team_choice[team] == DUELIST_ANY && team_choice_needed(clit, team))
 				emplace_process<Processors::TeamChooseDuelist>(team);
 			++arg.team_choice_stage;
 			arg.step = 7; // run step 8 again
@@ -4417,35 +4417,35 @@ int32_t field::break_effect(bool clear_sent) {
 	adjust_instant();
 	if(!is_flag(DUEL_RELAY) && !core.force_turn_end) {
 		uint32_t winp = 5, rea = 1;
-		if(player[0].lp <= 0 && player[1].lp > 0 && !is_player_affected_by_effect(0, EFFECT_CANNOT_LOSE_LP)) {
+		if(player[0].lp <= 0 && player[1].lp > 0 && !team_cannot_lose(0, EFFECT_CANNOT_LOSE_LP)) {
 			winp = 1;
 			rea = 1;
 		}
-		if(core.overdraw[0] && !core.overdraw[1] && !is_player_affected_by_effect(0, EFFECT_CANNOT_LOSE_DECK)) {
+		if(core.overdraw[0] && !core.overdraw[1] && !team_cannot_lose(0, EFFECT_CANNOT_LOSE_DECK)) {
 			winp = 1;
 			rea = 2;
 		}
-		if(player[1].lp <= 0 && player[0].lp > 0 && !is_player_affected_by_effect(1, EFFECT_CANNOT_LOSE_LP)) {
+		if(player[1].lp <= 0 && player[0].lp > 0 && !team_cannot_lose(1, EFFECT_CANNOT_LOSE_LP)) {
 			winp = 0;
 			rea = 1;
 		}
-		if(core.overdraw[1] && !core.overdraw[0] && !is_player_affected_by_effect(1, EFFECT_CANNOT_LOSE_DECK)) {
+		if(core.overdraw[1] && !core.overdraw[0] && !team_cannot_lose(1, EFFECT_CANNOT_LOSE_DECK)) {
 			winp = 0;
 			rea = 2;
 		}
-		if(player[1].lp <= 0 && player[0].lp <= 0 && !(is_player_affected_by_effect(0, EFFECT_CANNOT_LOSE_LP) && is_player_affected_by_effect(1, EFFECT_CANNOT_LOSE_LP))) {
-			if(is_player_affected_by_effect(0, EFFECT_CANNOT_LOSE_LP))
+		if(player[1].lp <= 0 && player[0].lp <= 0 && !(team_cannot_lose(0, EFFECT_CANNOT_LOSE_LP) && team_cannot_lose(1, EFFECT_CANNOT_LOSE_LP))) {
+			if(team_cannot_lose(0, EFFECT_CANNOT_LOSE_LP))
 				winp = 0;
-			else if(is_player_affected_by_effect(1, EFFECT_CANNOT_LOSE_LP))
+			else if(team_cannot_lose(1, EFFECT_CANNOT_LOSE_LP))
 				winp = 1;
 			else
 				winp = PLAYER_NONE;
 			rea = 1;
 		}
-		if(core.overdraw[1] && core.overdraw[0] && !(is_player_affected_by_effect(0, EFFECT_CANNOT_LOSE_DECK) && is_player_affected_by_effect(1, EFFECT_CANNOT_LOSE_DECK))) {
-			if(is_player_affected_by_effect(0, EFFECT_CANNOT_LOSE_DECK))
+		if(core.overdraw[1] && core.overdraw[0] && !(team_cannot_lose(0, EFFECT_CANNOT_LOSE_DECK) && team_cannot_lose(1, EFFECT_CANNOT_LOSE_DECK))) {
+			if(team_cannot_lose(0, EFFECT_CANNOT_LOSE_DECK))
 				winp = 0;
-			else if(is_player_affected_by_effect(1, EFFECT_CANNOT_LOSE_DECK))
+			else if(team_cannot_lose(1, EFFECT_CANNOT_LOSE_DECK))
 				winp = 1;
 			else
 				winp = PLAYER_NONE;
@@ -4691,35 +4691,35 @@ bool field::process(Processors::Adjust& arg) {
 		//win check(deck=0 or lp=0)
 		if(!core.force_turn_end){
 			uint32_t winp = 5, rea = 1;
-			if (player[0].lp <= 0 && player[1].lp > 0 && !is_player_affected_by_effect(0, EFFECT_CANNOT_LOSE_LP)) {
+			if (player[0].lp <= 0 && player[1].lp > 0 && !team_cannot_lose(0, EFFECT_CANNOT_LOSE_LP)) {
 				winp = 1;
 				rea = 1;
 			}
-			if (core.overdraw[0] && !core.overdraw[1] && !is_player_affected_by_effect(0, EFFECT_CANNOT_LOSE_DECK)) {
+			if (core.overdraw[0] && !core.overdraw[1] && !team_cannot_lose(0, EFFECT_CANNOT_LOSE_DECK)) {
 				winp = 1;
 				rea = 2;
 			}
-			if (player[1].lp <= 0 && player[0].lp > 0 && !is_player_affected_by_effect(1, EFFECT_CANNOT_LOSE_LP)) {
+			if (player[1].lp <= 0 && player[0].lp > 0 && !team_cannot_lose(1, EFFECT_CANNOT_LOSE_LP)) {
 				winp = 0;
 				rea = 1;
 			}
-			if (core.overdraw[1] && !core.overdraw[0] && !is_player_affected_by_effect(1, EFFECT_CANNOT_LOSE_DECK)) {
+			if (core.overdraw[1] && !core.overdraw[0] && !team_cannot_lose(1, EFFECT_CANNOT_LOSE_DECK)) {
 				winp = 0;
 				rea = 2;
 			}
-			if (player[1].lp <= 0 && player[0].lp <= 0 && !(is_player_affected_by_effect(0, EFFECT_CANNOT_LOSE_LP) && is_player_affected_by_effect(1, EFFECT_CANNOT_LOSE_LP))) {
-				if (is_player_affected_by_effect(0, EFFECT_CANNOT_LOSE_LP))
+			if (player[1].lp <= 0 && player[0].lp <= 0 && !(team_cannot_lose(0, EFFECT_CANNOT_LOSE_LP) && team_cannot_lose(1, EFFECT_CANNOT_LOSE_LP))) {
+				if (team_cannot_lose(0, EFFECT_CANNOT_LOSE_LP))
 					winp = 0;
-				else if (is_player_affected_by_effect(1, EFFECT_CANNOT_LOSE_LP))
+				else if (team_cannot_lose(1, EFFECT_CANNOT_LOSE_LP))
 					winp = 1;
 				else
 					winp = PLAYER_NONE;
 				rea = 1;
 			}
-			if (core.overdraw[1] && core.overdraw[0] && !(is_player_affected_by_effect(0, EFFECT_CANNOT_LOSE_DECK) && is_player_affected_by_effect(1, EFFECT_CANNOT_LOSE_DECK))) {
-				if (is_player_affected_by_effect(0, EFFECT_CANNOT_LOSE_DECK))
+			if (core.overdraw[1] && core.overdraw[0] && !(team_cannot_lose(0, EFFECT_CANNOT_LOSE_DECK) && team_cannot_lose(1, EFFECT_CANNOT_LOSE_DECK))) {
+				if (team_cannot_lose(0, EFFECT_CANNOT_LOSE_DECK))
 					winp = 0;
-				else if (is_player_affected_by_effect(1, EFFECT_CANNOT_LOSE_DECK))
+				else if (team_cannot_lose(1, EFFECT_CANNOT_LOSE_DECK))
 					winp = 1;
 				else
 					winp = PLAYER_NONE;
@@ -5059,8 +5059,8 @@ bool field::process(Processors::Startup& arg) {
 			if(is_team_play()) {
 				// Team play: every duelist draws their own opening hand
 				if(player[p].start_count > 0) {
-					draw(nullptr, REASON_RULE, PLAYER_NONE, p, player[p].start_count, 0);
-					draw(nullptr, REASON_RULE, PLAYER_NONE, p, player[p].start_count, 1);
+					for(uint8_t d = 0; d < team_size[p]; ++d)
+						draw(nullptr, REASON_RULE, PLAYER_NONE, p, player[p].start_count, d);
 				}
 				continue;
 			}
@@ -5097,26 +5097,31 @@ bool field::process(Processors::TeamChooseDuelist& arg) {
 	const uint8_t tp = ch.triggering_player;
 	switch(arg.step) {
 	case 0: {
-		if(tp > 1 || ch.team_choice[team] <= 1)
+		if(tp > 1 || ch.team_choice[team] != DUELIST_ANY)
 			return TRUE;
+		if(team_size[team] <= 1) {
+			ch.team_choice[team] = 0;
+			return TRUE;
+		}
 		auto message = pduel->new_message(MSG_HINT);
 		message->write<uint8_t>(HINT_SELECTMSG);
 		message->write<uint8_t>(tp);
-		message->write<uint64_t>(TEAM_DUELIST_DESC + (team == tp ? 4 : 5));
+		message->write<uint64_t>(team == tp ? TEAM_DUELIST_ASK_OWN : TEAM_DUELIST_ASK_OPPOSING);
 		core.select_options.clear();
-		core.select_options.push_back(TEAM_DUELIST_DESC + team * 2 + 0);
-		core.select_options.push_back(TEAM_DUELIST_DESC + team * 2 + 1);
+		for(uint8_t d = 0; d < team_size[team]; ++d)
+			core.select_options.push_back(TEAM_DUELIST_OPTION(team, d));
 		emplace_process<Processors::SelectOption>(tp);
 		return FALSE;
 	}
 	case 1: {
-		const auto choice = static_cast<uint8_t>(returns.at<int32_t>(0) == 1 ? 1 : 0);
+		const auto picked = returns.at<int32_t>(0);
+		const auto choice = static_cast<uint8_t>((picked > 0 && picked < team_size[team]) ? picked : 0);
 		ch.team_choice[team] = choice;
 		// Show everyone who was chosen
 		auto message = pduel->new_message(MSG_HINT);
 		message->write<uint8_t>(HINT_OPSELECTED);
 		message->write<uint8_t>(tp);
-		message->write<uint64_t>(TEAM_DUELIST_DESC + team * 2 + choice);
+		message->write<uint64_t>(TEAM_DUELIST_OPTION(team, choice));
 		return TRUE;
 	}
 	}

@@ -66,6 +66,9 @@ void OCG_DuelNewCard(OCG_Duel ocg_duel, const OCG_NewCardInfo* info_ptr) {
 	if(bit::popcnt(info.loc) > 1)
 		return;
 	auto duelist = info.duelist;
+	// Team play: count each team's duelists from their Deck and Extra Deck cards
+	if(game_field.is_team_play() && info.team <= 1 && duelist < TEAM_MAX_DUELISTS && (info.loc & (LOCATION_DECK | LOCATION_EXTRA)))
+		game_field.team_size[info.team] = std::max<uint8_t>(game_field.team_size[info.team], static_cast<uint8_t>(duelist + 1));
 	if(duelist == 0) {
 		if(game_field.is_location_useable(info.con, info.loc, info.seq)) {
 			card* pcard = pduel->new_card(info.code);
@@ -82,9 +85,9 @@ void OCG_DuelNewCard(OCG_Duel ocg_duel, const OCG_NewCardInfo* info_ptr) {
 			}
 		}
 	} else if(game_field.is_team_play()) {
-		// Team play: the second duelist's cards go into the team's shared lists, tagged
-		// with their duelist, so both duelists' Decks and Extra Decks are live at once.
-		if(info.team > 1 || duelist > 1 || !(info.loc & (LOCATION_DECK | LOCATION_EXTRA)))
+		// Team play: the other duelists' cards go into the team's shared lists, tagged
+		// with their duelist, so every duelist's Deck and Extra Deck is live at once.
+		if(info.team > 1 || duelist >= TEAM_MAX_DUELISTS || !(info.loc & (LOCATION_DECK | LOCATION_EXTRA)))
 			return;
 		card* pcard = pduel->new_card(info.code);
 		pcard->owner = info.team;

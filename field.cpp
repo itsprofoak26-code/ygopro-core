@@ -1284,9 +1284,9 @@ void field::team_retag(card* pcard, uint8_t playerid, uint8_t location, uint8_t 
 	if(!is_team_play() || !(location & PRIVATE) || playerid > 1)
 		return;
 	auto chosen = core.team_dest_duelist[playerid];
-	if(chosen > 1)
+	if(chosen == DUELIST_ANY)
 		chosen = team_chain_choice(playerid);
-	if(chosen <= 1) {
+	if(chosen != DUELIST_ANY) {
 		pcard->duelist = chosen;
 		return;
 	}
@@ -1296,7 +1296,7 @@ void field::team_retag(card* pcard, uint8_t playerid, uint8_t location, uint8_t 
 }
 uint8_t field::resolve_draw_duelist(uint8_t playerid, effect* /*reason_effect*/) const {
 	auto duelist = team_deck_duelist(playerid, LOCATION_DECK);
-	return duelist <= 1 ? duelist : 0;
+	return duelist != DUELIST_ANY ? duelist : 0;
 }
 uint8_t field::team_scope(uint8_t team) const {
 	constexpr uint32_t PRIVATE = LOCATION_HAND | LOCATION_DECK | LOCATION_EXTRA;
@@ -1310,10 +1310,10 @@ uint8_t field::team_scope(uint8_t team) const {
 	if(!core.current_chain.empty() && core.current_chain.back().triggering_effect == peffect) {
 		const auto& ch = core.current_chain.back();
 		// A duelist chosen for this team: the effect applies to that duelist only (either team)
-		if(ch.team_choice[team] <= 1)
+		if(ch.team_choice[team] != DUELIST_ANY)
 			return ch.team_choice[team];
 		// An effect created by a duelist-bound effect keeps that binding (see below)
-		if(peffect->team_duelist[team] <= 1)
+		if(peffect->team_duelist[team] != DUELIST_ANY)
 			return peffect->team_duelist[team];
 		if(team != ch.triggering_player)
 			return DUELIST_ANY;
@@ -1323,7 +1323,7 @@ uint8_t field::team_scope(uint8_t team) const {
 	}
 	// A lingering effect created by a duelist-bound effect (Duel.RegisterEffect stamps it, e.g.
 	// Mulcharmy Fuwalos's "draw 1 each time…" and End Phase effects) stays bound to that duelist.
-	if(peffect->team_duelist[team] <= 1)
+	if(peffect->team_duelist[team] != DUELIST_ANY)
 		return peffect->team_duelist[team];
 	// Activation checks and continuous effects: where the card is now. Activating a card itself
 	// (Spell/Trap) puts it on the field, so it is team-wide.
@@ -1346,6 +1346,9 @@ bool field::team_choice_needed(const chain& ch, uint8_t team) const {
 	constexpr uint32_t PRIVATE = LOCATION_HAND | LOCATION_DECK | LOCATION_EXTRA;
 	constexpr uint32_t SHARED_PILES = LOCATION_GRAVE | LOCATION_REMOVED;
 	const uint8_t tp = ch.triggering_player;
+	// A team of one has nobody to choose between
+	if(team > 1 || team_size[team] <= 1)
+		return false;
 	auto hits = [&](uint64_t category, auto pred) {
 		for(const auto* infos : { &ch.opinfos, &ch.possibleopinfos }) {
 			auto it = infos->find(category);
@@ -1380,10 +1383,10 @@ bool field::team_choice_pending(uint8_t team) const {
 	constexpr uint32_t PRIVATE = LOCATION_HAND | LOCATION_DECK | LOCATION_EXTRA;
 	if(!is_team_play() || team > 1 || !core.reason_effect || core.current_chain.empty())
 		return false;
-	if(core.team_dest_duelist[team] <= 1)
+	if(core.team_dest_duelist[team] != DUELIST_ANY || team_size[team] <= 1)
 		return false;
 	const auto& ch = core.current_chain.back();
-	if(ch.triggering_effect != core.reason_effect || ch.triggering_player > 1 || ch.team_choice[team] <= 1)
+	if(ch.triggering_effect != core.reason_effect || ch.triggering_player > 1 || ch.team_choice[team] != DUELIST_ANY)
 		return false;
 	// Rule 1: an effect activated from its duelist's hand/Deck/Extra Deck is already bound
 	if(team == ch.triggering_player && team == ch.triggering_controler && (ch.triggering_location & PRIVATE))
@@ -1395,7 +1398,7 @@ void field::team_choose_from_event(chain& ch) {
 	if(!ch.evt.event_cards || ch.triggering_player > 1)
 		return;
 	for(uint8_t team = 0; team < 2; ++team) {
-		if(ch.team_choice[team] <= 1)
+		if(ch.team_choice[team] != DUELIST_ANY || team_size[team] <= 1)
 			continue;
 		// Rule 1: an effect activated from its duelist's hand is already bound on its own team
 		if(team == ch.triggering_player && team == ch.triggering_controler && (ch.triggering_location & PRIVATE))
@@ -1410,13 +1413,13 @@ void field::team_choose_from_event(chain& ch) {
 			else if(found != pcard->duelist)
 				mixed = true;
 		}
-		if(found > 1 || mixed)
+		if(found == DUELIST_ANY || mixed)
 			continue;
 		ch.team_choice[team] = found;
 		auto message = pduel->new_message(MSG_HINT);
 		message->write<uint8_t>(HINT_OPSELECTED);
 		message->write<uint8_t>(ch.triggering_player);
-		message->write<uint64_t>(TEAM_DUELIST_DESC + team * 2 + found);
+		message->write<uint64_t>(TEAM_DUELIST_OPTION(team, found));
 	}
 }
 bool field::team_ask_before(uint8_t team) {
@@ -1428,21 +1431,25 @@ bool field::team_ask_before(uint8_t team) {
 uint8_t field::team_deck_duelist(uint8_t team, uint8_t location) const {
 	if(!is_team_play() || team > 1)
 		return DUELIST_ANY;
-	if(auto scope = team_scope(team); scope <= 1)
+	if(auto scope = team_scope(team); scope != DUELIST_ANY)
 		return scope;
-	if(auto chosen = core.team_dest_duelist[team]; chosen <= 1)
+	if(auto chosen = core.team_dest_duelist[team]; chosen != DUELIST_ANY)
 		return chosen;
-	if(auto chosen = team_chain_choice(team); chosen <= 1)
+	if(auto chosen = team_chain_choice(team); chosen != DUELIST_ANY)
 		return chosen;
 	// No choice yet (the duelist-choice prompt is not built): the duelist with more cards there
-	return get_duelist_count(team, location, 1) > get_duelist_count(team, location, 0) ? 1 : 0;
+	uint8_t best = 0;
+	for(uint8_t d = 1; d < team_size[team]; ++d)
+		if(get_duelist_count(team, location, d) > get_duelist_count(team, location, best))
+			best = d;
+	return best;
 }
 size_t field::team_deck_available(uint8_t team, uint8_t location, bool bottom) {
 	auto& list = location == LOCATION_EXTRA ? player[team].list_extra : player[team].list_main;
 	// The Extra Deck's face-up Pendulums sit at the end of the list; only the face-down part has a "top"
 	const size_t facedown = location == LOCATION_EXTRA ? list.size() - player[team].extra_p_count : list.size();
 	const auto duelist = team_deck_duelist(team, location);
-	if(duelist > 1)
+	if(duelist == DUELIST_ANY)
 		return facedown;
 	auto mine = [duelist](card* pcard) { return pcard->duelist == duelist; };
 	auto end = list.begin() + facedown;

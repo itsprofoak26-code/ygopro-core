@@ -464,6 +464,14 @@ public:
 	bool is_flag(uint64_t flag) const;
 	// Team play helpers
 	bool is_team_play() const { return is_flag(DUEL_TEAM_PLAY); }
+	// Team play: number of duelists in each team (from the cards added; 0 = an empty practice team)
+	uint8_t team_size[2]{ 0, 0 };
+	// "cannot lose" effects, plus team play's empty practice team, which never loses
+	bool team_cannot_lose(uint8_t playerid, uint32_t code) {
+		if(is_team_play() && playerid <= 1 && team_size[playerid] == 0)
+			return true;
+		return is_player_affected_by_effect(playerid, code) != nullptr;
+	}
 	card* get_deck_top(uint8_t playerid, uint8_t duelist) const;
 	uint32_t get_duelist_count(uint8_t playerid, uint8_t location, uint8_t duelist) const;
 	uint8_t resolve_draw_duelist(uint8_t playerid, effect* reason_effect) const;
@@ -472,7 +480,7 @@ public:
 	// current effect may reach, or DUELIST_ANY for team-wide access.
 	uint8_t team_scope(uint8_t team) const;
 	static bool in_team_scope(const card* pcard, uint8_t scope) {
-		return scope > 1 || pcard->duelist == scope;
+		return scope == DUELIST_ANY || pcard->duelist == scope;
 	}
 	// Duelist whose Deck (or Extra Deck) a "top/bottom N cards" operation of the current effect uses.
 	uint8_t team_deck_duelist(uint8_t team, uint8_t location) const;

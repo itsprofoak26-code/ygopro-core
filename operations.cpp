@@ -622,7 +622,7 @@ bool field::process(Processors::Damage& arg) {
 		message->write<uint32_t>(amount);
 		raise_event(reason_card, EVENT_DAMAGE, reason_effect, reason, reason_player, playerid, amount);
 		if(reason == REASON_BATTLE && reason_card) {
-			if((player[playerid].lp <= 0) && (core.attack_target == nullptr) && reason_card->is_affected_by_effect(EFFECT_MATCH_KILL) && !is_player_affected_by_effect(playerid, EFFECT_CANNOT_LOSE_LP)) {
+			if((player[playerid].lp <= 0) && (core.attack_target == nullptr) && reason_card->is_affected_by_effect(EFFECT_MATCH_KILL) && !team_cannot_lose(playerid, EFFECT_CANNOT_LOSE_LP)) {
 				message = pduel->new_message(MSG_MATCH_KILL);
 				message->write<uint32_t>(reason_card->data.code);
 			}
@@ -630,7 +630,7 @@ bool field::process(Processors::Damage& arg) {
 			raise_event(reason_card, EVENT_BATTLE_DAMAGE, nullptr, 0, reason_player, playerid, amount);
 			process_single_event();
 		}
-		if(is_player_affected_by_effect(playerid, EFFECT_CANNOT_LOSE_LP) && player[playerid].lp < 0)
+		if(team_cannot_lose(playerid, EFFECT_CANNOT_LOSE_LP) && player[playerid].lp < 0)
 			player[playerid].lp = 0;
 		process_instant_event();
 		return FALSE;

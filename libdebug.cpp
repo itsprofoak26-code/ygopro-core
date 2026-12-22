@@ -117,7 +117,7 @@ LUA_STATIC_FUNCTION(SetTeamDestDuelist) {
 	auto duelist = lua_get<uint8_t>(L, 2);
 	if(team > 1)
 		return 0;
-	pduel->game_field->core.team_dest_duelist[team] = duelist <= 1 ? duelist : DUELIST_ANY;
+	pduel->game_field->core.team_dest_duelist[team] = duelist < TEAM_MAX_DUELISTS ? duelist : DUELIST_ANY;
 	return 0;
 }
 LUA_STATIC_FUNCTION(PreSummon) {

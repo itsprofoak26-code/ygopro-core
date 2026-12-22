@@ -460,7 +460,7 @@ int32_t effect::is_target(card* pcard) {
 	}
 	// Team play: an effect restricted to one duelist of a team only reaches that duelist's
 	// hand, Deck and Extra Deck
-	if(pcard->current.controler <= 1 && team_duelist[pcard->current.controler] <= 1
+	if(pcard->current.controler <= 1 && team_duelist[pcard->current.controler] != DUELIST_ANY
 	   && (pcard->current.location & (LOCATION_HAND | LOCATION_DECK | LOCATION_EXTRA))
 	   && pcard->duelist != team_duelist[pcard->current.controler])
 		return FALSE;
@@ -482,7 +482,7 @@ int32_t effect::is_target_player(uint8_t playerid) {
 	// Team play: an effect restricted to one duelist of a team only applies when that duelist acts.
 	// When the acting duelist is unknown (e.g. "could this player draw?" checks) it does not block;
 	// the action itself (e.g. the draw) is checked again with the duelist known.
-	if(playerid <= 1 && team_duelist[playerid] <= 1
+	if(playerid <= 1 && team_duelist[playerid] != DUELIST_ANY
 	   && pduel->game_field->core.team_check_duelist[playerid] != team_duelist[playerid])
 		return FALSE;
 	uint8_t self = get_handler_player();
