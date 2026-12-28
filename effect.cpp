@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 #include <vector>
+#include <algorithm> //std::max
 #include "card.h"
 #include "duel.h"
 #include "effect.h"
@@ -304,6 +305,22 @@ int32_t effect::is_activateable(uint8_t playerid, const tevent& e, int32_t negle
 }
 // check functions: value of EFFECT_CANNOT_ACTIVATE, target, cost of EFFECT_ACTIVATE_COST
 int32_t effect::is_action_check(uint8_t playerid) {
+	auto* game_field = pduel->game_field;
+	if(game_field->is_team_play() && playerid <= 1 && game_field->core.team_check_mask[playerid] == 0) {
+		card* phandler = get_handler();
+		if(phandler && phandler->current.controler == playerid) {
+			// Team play: a Spell/Trap on the field can be used by any teammate who is not locked.
+			// Everything else counts as used by the duelist the card belongs to.
+			const bool any = (phandler->current.location & LOCATION_SZONE) != 0;
+			const uint8_t last = std::max<uint8_t>(game_field->team_size[playerid], 1);
+			for(uint8_t d = any ? 0 : phandler->duelist; d < (any ? last : phandler->duelist + 1); ++d) {
+				field::team_mask_guard guard(game_field->core.team_check_mask[playerid], static_cast<uint8_t>(1u << d));
+				if(is_action_check(playerid))
+					return TRUE;
+			}
+			return FALSE;
+		}
+	}
 	effect_set eset;
 	pduel->game_field->filter_player_effect(playerid, EFFECT_CANNOT_ACTIVATE, &eset);
 	for(const auto& peff : eset) {
@@ -458,6 +475,9 @@ int32_t effect::is_target(card* pcard) {
 			}
 		}
 	}
+	// Team play: a self-restriction only binds the cards of the duelists under it, wherever they are
+	if(team_lock && pcard->current.controler == effect_owner && !((team_lock >> pcard->duelist) & 1))
+		return FALSE;
 	// Team play: an effect restricted to one duelist of a team only reaches that duelist's
 	// hand, Deck and Extra Deck
 	if(pcard->current.controler <= 1 && team_duelist[pcard->current.controler] != DUELIST_ANY
@@ -483,7 +503,10 @@ int32_t effect::is_target_player(uint8_t playerid) {
 	// When the acting duelist is unknown (e.g. "could this player draw?" checks) it does not block;
 	// the action itself (e.g. the draw) is checked again with the duelist known.
 	if(playerid <= 1 && team_duelist[playerid] != DUELIST_ANY
-	   && pduel->game_field->core.team_check_duelist[playerid] != team_duelist[playerid])
+	   && pduel->game_field->core.team_check_duelist[playerid] != team_duelist[playerid]
+	   && !((pduel->game_field->core.team_check_mask[playerid] >> team_duelist[playerid]) & 1))
+		return FALSE;
+	if(team_lock && playerid == effect_owner && !(pduel->game_field->core.team_check_mask[playerid] & team_lock))
 		return FALSE;
 	uint8_t self = get_handler_player();
 	if(is_flag(EFFECT_FLAG_ABSOLUTE_TARGET)) {

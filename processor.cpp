@@ -4,6 +4,7 @@
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
+#include <cstring> //std::memset
 #include <algorithm> //std::sort, std::find_if_not, std::find, std::max
 #include <array>
 #include <iterator> //std::next
@@ -3327,8 +3328,9 @@ bool field::process(Processors::Turn& arg) {
 				peffect->recharge();
 		auto clear_counter = [](processor::action_counter_t& counter) {
 			for(auto& iter : counter)
-				iter.second.player_amount[0] = iter.second.player_amount[1] = 0;
+				iter.second = processor::action_value_t{ iter.second.check_function, { 0, 0 } };
 		};
+		std::memset(core.team_activity, 0, sizeof(core.team_activity));
 		clear_counter(core.summon_counter);
 		clear_counter(core.normalsummon_counter);
 		clear_counter(core.spsummon_counter);
@@ -3747,6 +3749,18 @@ bool field::process(Processors::AddChain& arg) {
 		if(phandler->current.location == LOCATION_HAND)
 			clit.flag |= CHAIN_HAND_EFFECT;
 		core.current_chain.push_back(clit);
+		if(is_team_play() && clit.triggering_player <= 1) {
+			// Who is using the card. Triggers start by themselves, so nobody "clicked" them.
+			auto& ch = core.current_chain.back();
+			const bool from_private = phandler->is_status(STATUS_ACT_FROM_HAND)
+				|| (ch.triggering_location & (LOCATION_HAND | LOCATION_DECK | LOCATION_EXTRA)) != 0;
+			const bool trigger = (peffect->type & (EFFECT_TYPE_TRIGGER_O | EFFECT_TYPE_TRIGGER_F)) != 0;
+			ch.team_helpers = 0;
+			ch.team_user = team_pick_user(ch.triggering_player, phandler, from_private,
+			                              trigger ? DUELIST_ANY : core.team_actor[ch.triggering_player]);
+			if((peffect->type & EFFECT_TYPE_ACTIVATE) && phandler->current.controler == ch.triggering_player)
+				phandler->duelist = ch.team_user;
+		}
 		core.current_chain.back().applied_chain_counters = check_chain_counter(peffect, clit.triggering_player, clit.chain_count);
 		// triggered events which are not caused by RaiseEvent create relation with the handler
 		if(!peffect->is_flag(EFFECT_FLAG_FIELD_ONLY) && (!(peffect->type & 0x2a0) || (peffect->code & 0xfffff000u) == EVENT_PHASE)) {

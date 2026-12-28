@@ -209,6 +209,7 @@ void field::add_card(uint8_t playerid, card* pcard, uint8_t location, uint8_t se
 void field::remove_card(card* pcard) {
 	if (pcard->current.controler == PLAYER_NONE || pcard->current.location == 0)
 		return;
+	team_add_helper(pcard);
 	uint8_t playerid = pcard->current.controler;
 	switch (pcard->current.location) {
 	case LOCATION_MZONE:
@@ -1281,8 +1282,22 @@ uint32_t field::get_duelist_count(uint8_t playerid, uint8_t location, uint8_t du
 //   (return-to-owner rule). Cards ending up with the non-owning team default to duelist 0.
 void field::team_retag(card* pcard, uint8_t playerid, uint8_t location, uint8_t preloc, uint8_t preplayer) {
 	constexpr uint32_t PRIVATE = LOCATION_HAND | LOCATION_DECK | LOCATION_EXTRA;
-	if(!is_team_play() || !(location & PRIVATE) || playerid > 1)
+	if(!is_team_play() || playerid > 1)
 		return;
+	if(!(location & PRIVATE)) {
+		// On the field a card belongs to the duelist who used it; in the GY or banished, or when it
+		// changes sides, it goes back to its owner (or to whoever took control of it)
+		const bool to_field = (location & (LOCATION_MZONE | LOCATION_SZONE)) != 0;
+		if(to_field && preplayer == playerid)
+			return;
+		if(pcard->owner == playerid) {
+			pcard->duelist = pcard->owner_duelist;
+		} else {
+			const auto user = team_user(playerid);
+			pcard->duelist = user != DUELIST_ANY ? user : 0;
+		}
+		return;
+	}
 	auto chosen = core.team_dest_duelist[playerid];
 	if(chosen == DUELIST_ANY)
 		chosen = team_chain_choice(playerid);
@@ -1333,6 +1348,173 @@ uint8_t field::team_scope(uint8_t team) const {
 	if(!handler || handler->current.controler != team || !(handler->current.location & PRIVATE))
 		return DUELIST_ANY;
 	return handler->duelist;
+}
+// Team play: the duelist of `team` who is using the effect being checked or applied
+uint8_t field::team_user(uint8_t team) const {
+	effect* peffect = core.reason_effect;
+	if(!is_team_play() || team > 1 || !peffect)
+		return DUELIST_ANY;
+	if(!core.current_chain.empty() && core.current_chain.back().triggering_effect == peffect) {
+		const auto& ch = core.current_chain.back();
+		return ch.triggering_player == team ? ch.team_user : DUELIST_ANY;
+	}
+	if(peffect->team_user != DUELIST_ANY)
+		return peffect->effect_owner == team ? peffect->team_user : DUELIST_ANY;
+	card* phandler = peffect->get_handler();
+	if(!phandler || phandler->current.controler != team)
+		return DUELIST_ANY;
+	if(phandler == core.team_proc_card)
+		return core.team_proc_user;
+	constexpr uint32_t PRIVATE = LOCATION_HAND | LOCATION_DECK | LOCATION_EXTRA;
+	return team_pick_user(team, phandler, (phandler->current.location & PRIVATE) != 0, DUELIST_ANY);
+}
+// Team play: who counts as using a card. A card in a hand, Deck or Extra Deck is used by its holder.
+// Shared cards are used by the duelist who clicked. If that duelist is locked, a Spell/Trap passes to
+// a teammate who is not, and a monster counts as used by the duelist it belongs to.
+uint8_t field::team_pick_user(uint8_t team, card* pcard, bool from_private, uint8_t actor) const {
+	if(from_private)
+		return pcard->duelist;
+	const uint8_t user = actor < team_size[team] ? actor : pcard->duelist;
+	if(!team_has_lock(team, user))
+		return user;
+	if(pcard->data.type & TYPE_MONSTER)
+		return pcard->duelist;
+	for(uint8_t d = 0; d < team_size[team]; ++d) {
+		if(!team_has_lock(team, d))
+			return d;
+	}
+	return user;
+}
+// Team play: is this effect (about to be registered to a player) a restriction on that player only?
+bool field::team_is_lock(const effect* peffect) const {
+	if(!is_team_play() || (peffect->type & EFFECT_TYPE_ACTIONS) || !(peffect->type & EFFECT_TYPE_FIELD))
+		return false;
+	if(!peffect->s_range || peffect->o_range || peffect->is_flag(EFFECT_FLAG_ABSOLUTE_TARGET))
+		return false;
+	if(peffect->is_flag(EFFECT_FLAG_PLAYER_TARGET)) {
+		switch(peffect->code) {
+		case EFFECT_CANNOT_ACTIVATE:
+			// "You can only activate 1 other ... this turn" counts uses: that limit stays per team
+			return !(peffect->is_flag(EFFECT_FLAG_OATH) && peffect->condition);
+		case EFFECT_CANNOT_SPECIAL_SUMMON:
+		case EFFECT_CANNOT_SUMMON:
+		case EFFECT_CANNOT_MSET:
+		case EFFECT_CANNOT_SSET:
+		case EFFECT_CANNOT_FLIP_SUMMON:
+		case EFFECT_CANNOT_DRAW:
+		case EFFECT_CANNOT_TO_HAND:
+			return true;
+		case 0: // the text shown to players for a restriction
+			return peffect->is_flag(EFFECT_FLAG_CLIENT_HINT);
+		default:
+			return false;
+		}
+	}
+	switch(peffect->code) {
+	case EFFECT_CANNOT_ATTACK:
+	case EFFECT_CANNOT_ATTACK_ANNOUNCE:
+	case EFFECT_CANNOT_DIRECT_ATTACK:
+	case EFFECT_CANNOT_TRIGGER:
+	case EFFECT_CANNOT_TO_HAND:
+	case 51476410: // Clock Lizard check, always paired with an Extra Deck restriction
+		return true;
+	default:
+		return false;
+	}
+}
+bool field::team_has_lock(uint8_t team, uint8_t duelist) const {
+	for(const uint32_t code : { static_cast<uint32_t>(EFFECT_CANNOT_SPECIAL_SUMMON), static_cast<uint32_t>(EFFECT_CANNOT_ACTIVATE) }) {
+		const auto range = effects.aura_effect.equal_range(code);
+		for(auto it = range.first; it != range.second; ++it) {
+			const effect* peffect = it->second;
+			if(peffect->effect_owner == team && ((peffect->team_lock >> duelist) & 1))
+				return true;
+		}
+	}
+	return false;
+}
+// Team play: whose restrictions matter when `team` does something with this card
+uint8_t field::team_card_mask(uint8_t team, card* pcard, bool with_user) const {
+	if(!is_team_play() || team > 1)
+		return 0;
+	uint8_t mask = 0;
+	if(pcard && pcard != temp_card && pcard->current.controler == team)
+		mask |= static_cast<uint8_t>(1u << pcard->duelist);
+	if(with_user) {
+		const auto user = team_user(team);
+		if(user != DUELIST_ANY)
+			mask |= static_cast<uint8_t>(1u << user);
+	}
+	return mask;
+}
+// Team play: would this duelist's own restrictions let them Special Summon the card?
+bool field::team_lock_allows(uint8_t team, uint8_t duelist, card* pcard, uint32_t sumtype) {
+	if(!team_has_lock(team, duelist))
+		return true;
+	effect_set eset;
+	{
+		team_mask_guard guard(core.team_check_mask[team], static_cast<uint8_t>(1u << duelist));
+		filter_player_effect(team, EFFECT_CANNOT_SPECIAL_SUMMON, &eset);
+	}
+	for(const auto& peff : eset) {
+		if(!((peff->team_lock >> duelist) & 1))
+			continue;
+		if(!peff->target)
+			return false;
+		pduel->lua->add_param<LuaParam::EFFECT>(peff);
+		pduel->lua->add_param<LuaParam::CARD>(pcard);
+		pduel->lua->add_param<LuaParam::INT>(team);
+		pduel->lua->add_param<LuaParam::INT>(sumtype | SUMMON_TYPE_SPECIAL);
+		pduel->lua->add_param<LuaParam::INT>(POS_FACEUP);
+		pduel->lua->add_param<LuaParam::INT>(team);
+		pduel->lua->add_param<LuaParam::EFFECT>(core.reason_effect);
+		pduel->lua->add_param<LuaParam::EFFECT>(static_cast<effect*>(nullptr));
+		if(pduel->lua->check_condition(peff->target, 8))
+			return false;
+	}
+	return true;
+}
+// Team play: a locked duelist's monster can only be used for a summon their restrictions allow
+bool field::team_material_allowed(card* material, card* target, uint8_t playerid, uint32_t sumtype) {
+	if(!is_team_play() || !target || playerid > 1 || material->current.controler != playerid)
+		return true;
+	return team_lock_allows(playerid, material->duelist, target, sumtype);
+}
+// Team play: a teammate whose own hand, Deck or Extra Deck card pays for an effect (cost or material)
+// takes part in it, so its restrictions bind them too
+void field::team_add_helper(card* pcard) {
+	constexpr uint32_t PRIVATE = LOCATION_HAND | LOCATION_DECK | LOCATION_EXTRA;
+	if(!is_team_play() || core.current_chain.empty() || !(pcard->current.location & PRIVATE)
+	   || !(pcard->current.reason & (REASON_COST | REASON_MATERIAL)))
+		return;
+	auto& ch = core.current_chain.back();
+	if(pcard->current.reason_effect != ch.triggering_effect || pcard->current.controler != ch.triggering_player
+	   || ch.team_user == DUELIST_ANY || pcard->duelist == ch.team_user)
+		return;
+	const auto bit = static_cast<uint8_t>(1u << pcard->duelist);
+	if(ch.team_helpers & bit)
+		return;
+	ch.team_helpers |= bit;
+	for(auto& entry : effects.aura_effect) {
+		effect* peffect = entry.second;
+		if(peffect->team_lock && peffect->team_lock_chain == ch.chain_id && !(peffect->team_lock & bit)) {
+			peffect->team_lock |= bit;
+			team_lock_message(peffect, bit, true);
+		}
+	}
+}
+void field::team_lock_message(const effect* peffect, uint8_t mask, bool add) {
+	for(uint8_t d = 0; d < 3; ++d) {
+		if(!((mask >> d) & 1))
+			continue;
+		auto message = pduel->new_message(MSG_TEAM_LOCK);
+		message->write<uint8_t>(peffect->effect_owner);
+		message->write<uint8_t>(d);
+		message->write<uint8_t>(add ? 1 : 0);
+		message->write<uint8_t>(peffect->code == 0 ? 0 : 1); // 0: only the text of a restriction
+		message->write<uint32_t>(peffect->owner ? peffect->owner->data.code : 0);
+		message->write<uint64_t>(peffect->description);
+	}
 }
 uint8_t field::team_chain_choice(uint8_t team) const {
 	if(team > 1 || !core.reason_effect || core.current_chain.empty())
@@ -1537,6 +1719,8 @@ void field::add_effect(effect* peffect, uint8_t owner_player) {
 			effects.cheff.insert(peffect);
 		if(peffect->is_flag(EFFECT_FLAG_COUNT_LIMIT))
 			effects.rechargeable.insert(peffect);
+		if(peffect->team_lock)
+			team_lock_message(peffect, peffect->team_lock, true);
 		if(peffect->is_flag(EFFECT_FLAG_PLAYER_TARGET) && peffect->is_flag(EFFECT_FLAG_CLIENT_HINT)) {
 			bool target_player[2] = {false, false};
 			if(peffect->s_range)
@@ -1598,6 +1782,8 @@ void field::remove_effect(effect* peffect) {
 		if(peffect->is_flag(EFFECT_FLAG_COUNT_LIMIT))
 			effects.rechargeable.erase(peffect);
 		core.reseted_effects.insert(peffect);
+		if(peffect->team_lock)
+			team_lock_message(peffect, peffect->team_lock, false);
 		if(peffect->is_flag(EFFECT_FLAG_PLAYER_TARGET) && peffect->is_flag(EFFECT_FLAG_CLIENT_HINT)) {
 			bool target_player[2] = {false, false};
 			if(peffect->s_range)
@@ -2486,30 +2672,25 @@ int32_t field::check_spsummon_once(card* pcard, uint8_t playerid) {
 }
 // increase the binary custom counter 1~5
 void field::check_card_counter(card* pcard, ActivityType counter_type, int32_t playerid) {
+	const bool per_duelist = is_team_play() && pcard->duelist < 3;
+	if(per_duelist)
+		++core.team_activity[playerid][pcard->duelist][counter_type];
 	for(auto& iter : core.get_counter_map(counter_type)) {
 		auto& info = iter.second;
 		auto& player_counter = info.player_amount[playerid];
-		if(player_counter != 0)
+		if(player_counter != 0 && (!per_duelist || info.duelist_amount[playerid][pcard->duelist] != 0))
 			continue;
 		pduel->lua->add_param<LuaParam::CARD>(pcard);
-		if(!pduel->lua->check_condition(info.check_function, 1))
-			++player_counter;
+		if(!pduel->lua->check_condition(info.check_function, 1)) {
+			player_counter = 1;
+			if(per_duelist)
+				info.duelist_amount[playerid][pcard->duelist] = 1;
+		}
 	}
 }
 void field::check_card_counter(group* pgroup, ActivityType counter_type, int32_t playerid) {
-	for(auto& iter : core.get_counter_map(counter_type)) {
-		auto& info = iter.second;
-		auto& player_counter = info.player_amount[playerid];
-		if(player_counter != 0)
-			continue;
-		for(auto& pcard : pgroup->container) {
-			pduel->lua->add_param<LuaParam::CARD>(pcard);
-			if(!pduel->lua->check_condition(info.check_function, 1)) {
-				++player_counter;
-				break;
-			}
-		}
-	}
+	for(auto& pcard : pgroup->container)
+		check_card_counter(pcard, counter_type, playerid);
 }
 
 chain::applied_chain_counter_t* field::check_chain_counter(effect* peffect, int32_t playerid, int32_t chainid) {
@@ -2944,6 +3125,7 @@ int32_t field::is_player_can_discard_hand(uint8_t playerid, card* pcard, effect*
 	return TRUE;
 }
 int32_t field::is_player_can_action(uint8_t playerid, uint32_t actionlimit) {
+	team_mask_guard guard(core.team_check_mask[playerid & 1], team_card_mask(playerid, nullptr, true));
 	effect_set eset;
 	filter_player_effect(playerid, actionlimit, &eset);
 	for(const auto& peff : eset) {
@@ -2953,6 +3135,7 @@ int32_t field::is_player_can_action(uint8_t playerid, uint32_t actionlimit) {
 	return TRUE;
 }
 int32_t field::is_player_can_summon(uint32_t sumtype, uint8_t playerid, card* pcard, uint8_t toplayer) {
+	team_mask_guard guard(core.team_check_mask[playerid & 1], team_card_mask(playerid, pcard, false));
 	effect_set eset;
 	sumtype |= SUMMON_TYPE_NORMAL;
 	filter_player_effect(playerid, EFFECT_CANNOT_SUMMON, &eset);
@@ -2994,6 +3177,7 @@ int32_t field::is_player_can_summon(uint32_t sumtype, uint8_t playerid, card* pc
 	return TRUE;
 }
 int32_t field::is_player_can_mset(uint32_t sumtype, uint8_t playerid, card* pcard, uint8_t toplayer) {
+	team_mask_guard guard(core.team_check_mask[playerid & 1], team_card_mask(playerid, pcard, false));
 	effect_set eset;
 	sumtype |= SUMMON_TYPE_NORMAL;
 	filter_player_effect(playerid, EFFECT_CANNOT_MSET, &eset);
@@ -3012,6 +3196,7 @@ int32_t field::is_player_can_mset(uint32_t sumtype, uint8_t playerid, card* pcar
 	return TRUE;
 }
 int32_t field::is_player_can_sset(uint8_t playerid, card* pcard) {
+	team_mask_guard guard(core.team_check_mask[playerid & 1], team_card_mask(playerid, pcard, false));
 	effect_set eset;
 	filter_player_effect(playerid, EFFECT_CANNOT_SSET, &eset);
 	for(const auto& peff : eset) {
@@ -3027,6 +3212,7 @@ int32_t field::is_player_can_sset(uint8_t playerid, card* pcard) {
 }
 // check player-effect EFFECT_CANNOT_SPECIAL_SUMMON without target
 int32_t field::is_player_can_spsummon(uint8_t playerid) {
+	team_mask_guard guard(core.team_check_mask[playerid & 1], team_card_mask(playerid, nullptr, true));
 	effect_set eset;
 	filter_player_effect(playerid, EFFECT_CANNOT_SPECIAL_SUMMON, &eset);
 	for(auto& eff : eset) {
@@ -3055,6 +3241,8 @@ int32_t field::is_player_can_spsummon(effect* peffect, uint32_t sumtype, uint8_t
 	restore_lp_cost();
 	if(sumpos & POS_FACEDOWN && is_player_affected_by_effect(playerid, EFFECT_DEVINE_LIGHT))
 		sumpos = (sumpos & POS_FACEUP) | ((sumpos & POS_FACEDOWN) >> 1);
+	// Team play: the restrictions of whose card it is and of whoever is summoning it both apply
+	team_mask_guard guard(core.team_check_mask[playerid & 1], team_card_mask(playerid, pcard, true));
 	effect_set eset;
 	filter_player_effect(playerid, EFFECT_CANNOT_SPECIAL_SUMMON, &eset);
 	for(auto& eff : eset) {
@@ -3096,6 +3284,7 @@ int32_t field::is_player_can_spsummon(effect* peffect, uint32_t sumtype, uint8_t
 	return TRUE;
 }
 int32_t field::is_player_can_flipsummon(uint8_t playerid, card* pcard) {
+	team_mask_guard guard(core.team_check_mask[playerid & 1], team_card_mask(playerid, pcard, false));
 	effect_set eset;
 	filter_player_effect(playerid, EFFECT_CANNOT_FLIP_SUMMON, &eset);
 	for(const auto& peff : eset) {
@@ -3214,6 +3403,7 @@ int32_t field::is_player_can_send_to_grave(uint8_t playerid, card* pcard, uint32
 	return TRUE;
 }
 int32_t field::is_player_can_send_to_hand(uint8_t playerid, card* pcard, uint32_t reason, effect* reason_effect) {
+	team_mask_guard guard(core.team_check_mask[playerid & 1], team_card_mask(playerid, pcard, false));
 	effect_set eset;
 	filter_player_effect(playerid, EFFECT_CANNOT_TO_HAND, &eset);
 	for(const auto& peff : eset) {

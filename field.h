@@ -64,6 +64,8 @@ struct chain {
 	uint16_t triggering_location;
 	uint8_t triggering_duelist{ 0 }; // team play: duelist of the card when the effect was activated
 	uint8_t team_choice[2]{ DUELIST_ANY, DUELIST_ANY }; // team play: duelist chosen for each team
+	uint8_t team_user{ DUELIST_ANY }; // team play: duelist of the triggering team who used the card
+	uint8_t team_helpers{ 0 }; // team play: bit mask of teammates whose own cards helped pay for it
 	uint32_t triggering_sequence;
 	uint32_t triggering_status{};
 	uint32_t triggering_summon_type{};
@@ -210,6 +212,7 @@ struct processor {
 	struct action_value_t {
 		int32_t check_function;
 		uint16_t player_amount[2];
+		uint16_t duelist_amount[2][3]{}; // team play: the same, per duelist
 	};
 	using action_counter_t = std::unordered_map<uint32_t, action_value_t>;
 
@@ -352,6 +355,14 @@ struct processor {
 	// Team play: the duelist of each team performing the action being checked (e.g. who is drawing),
 	// so per-duelist player effects (effect::team_duelist) can tell whether they apply
 	uint8_t team_check_duelist[2]{ DUELIST_ANY, DUELIST_ANY };
+	// Team play: bit mask of the duelists whose restrictions matter for the check being made
+	// (whose card it is, and who is using the effect). 0: unknown, nobody's restrictions block.
+	uint8_t team_check_mask[2]{ 0, 0 };
+	// Team play: the duelist of each team who started its latest action (set by the host)
+	uint8_t team_actor[2]{ DUELIST_ANY, DUELIST_ANY };
+	card* team_proc_card{ nullptr }; // team play: monster being Special Summoned by its procedure...
+	uint8_t team_proc_user{ DUELIST_ANY }; // ...and who is summoning it
+	uint16_t team_activity[2][3][8]{}; // team play: this turn's activity [team][duelist][ActivityType]
 	bool shuffle_hand_check[2];
 	bool shuffle_deck_check[2];
 	bool deck_reversed;
@@ -484,6 +495,24 @@ public:
 	}
 	// Duelist whose Deck (or Extra Deck) a "top/bottom N cards" operation of the current effect uses.
 	uint8_t team_deck_duelist(uint8_t team, uint8_t location) const;
+	struct team_mask_guard {
+		uint8_t& ref;
+		uint8_t old;
+		team_mask_guard(uint8_t& ref_, uint8_t mask) : ref(ref_), old(ref_) { ref = mask; }
+		~team_mask_guard() { ref = old; }
+		team_mask_guard(const team_mask_guard&) = delete;
+		team_mask_guard& operator=(const team_mask_guard&) = delete;
+	};
+	// Restrictions ("locks"): who is using the current effect, and who is locked
+	uint8_t team_user(uint8_t team) const;
+	uint8_t team_pick_user(uint8_t team, card* pcard, bool from_private, uint8_t actor) const;
+	bool team_is_lock(const effect* peffect) const;
+	bool team_has_lock(uint8_t team, uint8_t duelist) const;
+	uint8_t team_card_mask(uint8_t team, card* pcard, bool with_user) const;
+	bool team_lock_allows(uint8_t team, uint8_t duelist, card* pcard, uint32_t sumtype);
+	bool team_material_allowed(card* material, card* target, uint8_t playerid, uint32_t sumtype);
+	void team_add_helper(card* pcard);
+	void team_lock_message(const effect* peffect, uint8_t mask, bool add);
 	// Duelist chosen for `team` by the chain link that is activating/resolving the current effect
 	uint8_t team_chain_choice(uint8_t team) const;
 	// Whether a new chain link must ask which duelist of `team` it applies to

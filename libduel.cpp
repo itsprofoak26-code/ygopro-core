@@ -87,11 +87,23 @@ LUA_STATIC_FUNCTION(RegisterEffect) {
 		return 0;
 	// Team play: an effect created by an effect bound to one duelist of a team (rule 1, or a chosen
 	// duelist) applies only to that duelist of that team
-	// Activation limits ("you can only activate this once per turn", "you cannot Special Summon the
-	// turn you activate this": EFFECT_FLAG_OATH) stay team-wide.
-	if(pduel->game_field->is_team_play() && !peffect->is_flag(EFFECT_FLAG_OATH)) {
-		peffect->team_duelist[0] = pduel->game_field->team_scope(0);
-		peffect->team_duelist[1] = pduel->game_field->team_scope(1);
+	// A restriction a card puts on its own user ("you cannot Special Summon this turn, except...")
+	// binds the duelist who used the card, and any teammate who helped pay for it.
+	// Activation limits ("you can only activate 1 other... this turn": EFFECT_FLAG_OATH) are team-wide.
+	if(auto* game_field = pduel->game_field; game_field->is_team_play()) {
+		const auto user = game_field->team_user(playerid);
+		peffect->team_user = user;
+		if(user != DUELIST_ANY && game_field->team_is_lock(peffect)) {
+			peffect->team_lock = static_cast<uint8_t>(1u << user);
+			const auto& chains = game_field->core.current_chain;
+			if(!chains.empty() && chains.back().triggering_effect == game_field->core.reason_effect) {
+				peffect->team_lock |= chains.back().team_helpers;
+				peffect->team_lock_chain = chains.back().chain_id;
+			}
+		} else if(!peffect->is_flag(EFFECT_FLAG_OATH)) {
+			peffect->team_duelist[0] = game_field->team_scope(0);
+			peffect->team_duelist[1] = game_field->team_scope(1);
+		}
 	}
 	pduel->game_field->add_effect(peffect, playerid);
 	return 0;
@@ -4038,8 +4050,14 @@ LUA_STATIC_FUNCTION(GetActivityCount) {
 	auto top = lua_gettop(L);
 	int32_t retct = static_cast<int32_t>(lua_istable(L, 2) ? lua_rawlen(L, 2) : top - 1);
 	luaL_checkstack(L, retct, nullptr);
-	lua_iterate_table_or_stack(L, 2, top, [L, &core = pduel->game_field->core, playerid]() -> int {
+	// Team play: "the turn you activate this" looks at what the duelist using the card did
+	const auto user = pduel->game_field->team_user(playerid);
+	lua_iterate_table_or_stack(L, 2, top, [L, &core = pduel->game_field->core, playerid, user]() -> int {
 		auto activity_type = static_cast<ActivityType>(lua_get<uint8_t>(L, -1));
+		if(user < 3 && activity_type >= ACTIVITY_SUMMON && activity_type <= ACTIVITY_ATTACK) {
+			lua_pushinteger(L, core.team_activity[playerid][user][activity_type]);
+			return 1;
+		}
 		switch(activity_type) {
 		case ACTIVITY_SUMMON:
 			lua_pushinteger(L, core.summon_state_count[playerid]);
@@ -4094,8 +4112,11 @@ LUA_STATIC_FUNCTION(GetCustomActivityCount) {
 	auto& counter_map = pduel->game_field->core.get_counter_map(activity_type);
 	int32_t val = 0;
 	auto it = counter_map.find(counter_id);
-	if(it != counter_map.end())
-		val = it->second.player_amount[playerid];
+	if(it != counter_map.end()) {
+		const auto user = pduel->game_field->team_user(playerid);
+		val = (user < 3 && playerid <= 1 && activity_type != ACTIVITY_CHAIN)
+			? it->second.duelist_amount[playerid][user] : it->second.player_amount[playerid];
+	}
 	lua_pushinteger(L, val);
 	return 1;
 }

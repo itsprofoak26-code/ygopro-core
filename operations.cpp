@@ -423,7 +423,12 @@ bool field::process(Processors::Draw& arg) {
 		// Team play: per-duelist "cannot draw" effects need to know which duelist draws
 		if(is_team_play() && playerid <= 1)
 			core.team_check_duelist[playerid] = arg.duelist == DUELIST_ANY ? resolve_draw_duelist(playerid, reason_effect) : arg.duelist;
-		const bool can_draw = (reason & REASON_RULE) || is_player_can_draw(playerid);
+		bool can_draw = true;
+		if(!(reason & REASON_RULE)) {
+			const auto drawer = playerid <= 1 ? core.team_check_duelist[playerid] : DUELIST_ANY;
+			team_mask_guard guard(core.team_check_mask[playerid & 1], static_cast<uint8_t>(drawer < 3 ? 1u << drawer : 0));
+			can_draw = is_player_can_draw(playerid);
+		}
 		if(playerid <= 1)
 			core.team_check_duelist[playerid] = DUELIST_ANY;
 		if(!can_draw) {
@@ -3045,6 +3050,16 @@ bool field::process(Processors::SpSummonRule& arg) {
 			arg.step = 19;
 			return FALSE;
 		}
+		if(is_team_play() && sumplayer <= 1) {
+			// The monster will belong to whoever summons it. From the hand that is its holder; otherwise
+			// the duelist who clicked, unless their own restrictions forbid it (then its owner summons it).
+			const auto actor = core.team_actor[sumplayer];
+			core.team_proc_card = target;
+			core.team_proc_user = target->duelist;
+			if(target->current.location != LOCATION_HAND && actor < team_size[sumplayer]
+			   && team_lock_allows(sumplayer, actor, target, peffect->get_value(target)))
+				core.team_proc_user = actor;
+		}
 		returns.set<int32_t>(0, TRUE);
 		if(peffect->target) {
 			pduel->lua->add_param<LuaParam::CARD>(target);
@@ -3130,6 +3145,12 @@ bool field::process(Processors::SpSummonRule& arg) {
 					continue;
 			}
 			positions &= eff->get_value();
+		}
+		if(core.team_proc_card == target) {
+			if(targetplayer == sumplayer)
+				target->duelist = core.team_proc_user;
+			core.team_proc_card = nullptr;
+			core.team_proc_user = DUELIST_ANY;
 		}
 		move_to_field(target, sumplayer, targetplayer, LOCATION_MZONE, positions, FALSE, 0, zone, TRUE, LOCATION_REASON::SPSUMMON);
 		target->current.reason = REASON_SPSUMMON;
@@ -3635,6 +3656,9 @@ bool field::process(Processors::SpSummonStep& arg) {
 					zone &= flag1;
 			}
 		}
+		// Team play: the monster belongs to the duelist whose effect summons it
+		if(const auto user = team_user(playerid); user != DUELIST_ANY && target->summon.player == playerid)
+			target->duelist = user;
 		move_to_field(target, target->summon.player, playerid, LOCATION_MZONE, positions, FALSE, 0, zone, false, LOCATION_REASON::SPSUMMON);
 		return FALSE;
 	}

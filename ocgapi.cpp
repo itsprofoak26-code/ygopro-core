@@ -143,6 +143,11 @@ void* OCG_DuelGetMessage(OCG_Duel ocg_duel, uint32_t* length) {
 	return pduel->buff.data();
 }
 
+void OCG_DuelSetTeamActor(OCG_Duel ocg_duel, uint8_t team, uint8_t duelist) {
+	auto* pduel = static_cast<duel*>(ocg_duel);
+	if(team <= 1)
+		pduel->game_field->core.team_actor[team] = duelist;
+}
 void OCG_DuelSetResponse(OCG_Duel ocg_duel, const void* buffer, uint32_t length) {
 	auto* pduel = static_cast<duel*>(ocg_duel);
 	pduel->set_response(buffer, length);

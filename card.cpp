@@ -3907,6 +3907,8 @@ int32_t card::is_capable_be_effect_target(effect* peffect, uint8_t playerid) {
 int32_t card::is_can_be_fusion_material(card* fcard, uint64_t summon_type, uint8_t playerid) {
 	if(this == fcard)
 		return FALSE;
+	if(!pduel->game_field->team_material_allowed(this, fcard, playerid, SUMMON_TYPE_FUSION))
+		return FALSE;
 	if(is_status(STATUS_FORBIDDEN))
 		return FALSE;
 	effect_set eset;
@@ -3942,6 +3944,8 @@ int32_t card::is_can_be_fusion_material(card* fcard, uint64_t summon_type, uint8
 int32_t card::is_can_be_synchro_material(card* scard, uint8_t playerid, card* /*tuner*/) {
 	if(this == scard)
 		return FALSE;
+	if(!pduel->game_field->team_material_allowed(this, scard, playerid, SUMMON_TYPE_SYNCHRO))
+		return FALSE;
 	if(data.type & (TYPE_XYZ) && !(is_affected_by_effect(EFFECT_RANK_LEVEL) || is_affected_by_effect(EFFECT_RANK_LEVEL_S)))
 		return FALSE;
 	if(data.type & (TYPE_LINK) && !(is_affected_by_effect(EFFECT_SYNCHRO_LEVEL)))
@@ -3970,6 +3974,8 @@ int32_t card::is_can_be_synchro_material(card* scard, uint8_t playerid, card* /*
 int32_t card::is_can_be_ritual_material(card* scard, uint8_t playerid) {
 	if(this == scard)
 		return FALSE;
+	if(!pduel->game_field->team_material_allowed(this, scard, playerid, SUMMON_TYPE_RITUAL))
+		return FALSE;
 	if(!(get_type() & TYPE_MONSTER))
 		return FALSE;
 	effect_set eset;
@@ -3992,6 +3998,8 @@ int32_t card::is_can_be_ritual_material(card* scard, uint8_t playerid) {
 }
 int32_t card::is_can_be_xyz_material(card* scard, uint8_t playerid, uint32_t reason) {
 	if(this == scard)
+		return FALSE;
+	if(!pduel->game_field->team_material_allowed(this, scard, playerid, SUMMON_TYPE_XYZ))
 		return FALSE;
 	if(data.type & TYPE_TOKEN)
 		return FALSE;
@@ -4020,6 +4028,8 @@ int32_t card::is_can_be_xyz_material(card* scard, uint8_t playerid, uint32_t rea
 }
 int32_t card::is_can_be_link_material(card* scard, uint8_t playerid) {
 	if(this == scard)
+		return FALSE;
+	if(!pduel->game_field->team_material_allowed(this, scard, playerid, SUMMON_TYPE_LINK))
 		return FALSE;
 	if(!(get_type(scard, SUMMON_TYPE_LINK, playerid) & TYPE_MONSTER))
 		return FALSE;

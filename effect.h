@@ -31,6 +31,11 @@ public:
 	// Team play: for effects registered by a chain link (Duel.RegisterEffect), the duelist of each
 	// team the effect applies to (DUELIST_ANY: the whole team). E.g. Droll & Lock Bird's lock.
 	uint8_t team_duelist[2]{ DUELIST_ANY, DUELIST_ANY };
+	// Team play: a restriction its user put on themselves ("you cannot Special Summon..."): bit mask
+	// of the duelists of the team (effect_owner) it binds. 0: not such a restriction.
+	uint8_t team_lock{ 0 };
+	uint16_t team_lock_chain{ 0 }; // chain link that created it (duelists who help pay join the lock)
+	uint8_t team_user{ DUELIST_ANY }; // duelist who used the card that created this effect
 	uint16_t type{};
 	uint16_t copy_id{};
 	uint16_t range{};
