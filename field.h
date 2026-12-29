@@ -38,6 +38,10 @@ struct tevent {
 	uint8_t event_player{};
 	uint8_t reason_player{};
 	uint32_t global_id{};
+	// Team play: order in which the events happened, and whose hand/Deck/Extra Deck the event's cards
+	// were in at that moment, per team (DUELIST_ANY: nobody's, TEAM_EVENT_MIXED: several teammates')
+	uint32_t serial{};
+	uint8_t duelists[TEAM_SLOTS]{ DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY };
 	bool operator< (const tevent& v) const;
 };
 struct optarget {
@@ -263,6 +267,7 @@ struct processor {
 	chain_list new_chains;
 	delayed_effect_collection delayed_quick_tmp;
 	delayed_effect_collection delayed_quick;
+	uint32_t event_serial{ 0 };
 	instant_f_list quick_f_chain;
 	card_set leave_confirmed;
 	card_set special_summoning;
@@ -591,7 +596,12 @@ public:
 	bool team_lock_allows(uint8_t team, uint8_t duelist, card* pcard, uint32_t sumtype);
 	bool team_material_allowed(card* material, card* target, uint8_t playerid, uint32_t sumtype);
 	void team_add_helper(card* pcard);
-	void team_lock_message(const effect* peffect, uint8_t mask, bool add);
+	void team_lock_message(const effect* peffect, uint8_t team, uint8_t mask, bool add);
+	// Tell players which duelists a lingering restriction binds (or no longer binds)
+	void team_announce_lock(const effect* peffect, bool add);
+	// Remember when an event happened and whose cards it was about
+	void team_stamp_event(tevent& evt);
+	uint8_t team_event_duelist(const tevent& evt, uint8_t team) const;
 	// Duelist chosen for `team` by the chain link that is activating/resolving the current effect
 	uint8_t team_chain_choice(uint8_t team) const;
 	// Whether a new chain link must ask which duelist of `team` it applies to
@@ -603,6 +613,7 @@ public:
 	// If the cards that triggered a chain link are in one duelist's hand/Deck/Extra Deck, that
 	// duelist is that team's choice (no prompt; announced to everyone)
 	void team_choose_from_event(chain& ch);
+	uint64_t team_chain_description(const chain& ch) const;
 	// Brings that duelist's cards to the top (or bottom) of the team's shared Deck/face-down Extra Deck
 	// list, keeping each duelist's own order, and returns how many cards the operation may use.
 	// Outside team play it changes nothing and returns the whole count.

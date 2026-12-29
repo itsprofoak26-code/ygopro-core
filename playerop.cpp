@@ -451,6 +451,23 @@ bool field::process(Processors::SelectUnselectCard& arg) {
 		return TRUE;
 	}
 }
+// Team play: the same effect can be usable once for each teammate who did something (Droll & Lock Bird
+// after both added a card). Then the options say whom each one answers.
+uint64_t field::team_chain_description(const chain& ch) const {
+	const auto* peffect = ch.triggering_effect;
+	if(is_team_play()) {
+		for(const uint8_t team : teams_from(ch.triggering_player)) {
+			const auto duelist = team_event_duelist(ch.evt, team);
+			if(duelist >= TEAM_MAX_DUELISTS || team_size[team] <= 1)
+				continue;
+			for(const auto& other : core.select_chains) {
+				if(other.triggering_effect == peffect && team_event_duelist(other.evt, team) != duelist)
+					return TEAM_EVENT_OPTION(team, duelist);
+			}
+		}
+	}
+	return peffect->description;
+}
 bool field::process(Processors::SelectChain& arg) {
 	auto playerid = arg.playerid;
 	auto spe_count = arg.spe_count;
@@ -490,7 +507,7 @@ bool field::process(Processors::SelectChain& arg) {
 			card* pcard = peffect->get_handler();
 			message->write<uint32_t>(pcard->data.code);
 			message->write(pcard->get_info_location());
-			message->write<uint64_t>(peffect->description);
+			message->write<uint64_t>(team_chain_description(ch));
 			message->write<uint8_t>(peffect->get_client_mode());
 		}
 		return FALSE;

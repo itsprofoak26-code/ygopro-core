@@ -189,6 +189,7 @@ void field::raise_event(card* event_card, uint32_t event_code, effect* reason_ef
 	new_event.event_player = event_player;
 	new_event.event_value = event_value;
 	new_event.global_id = infos.event_id;
+	team_stamp_event(new_event);
 }
 void field::raise_event(card_set event_cards, uint32_t event_code, effect* reason_effect, uint32_t reason, uint8_t reason_player, uint8_t event_player, uint32_t event_value) {
 	auto& new_event = core.queue_event.emplace_back();
@@ -203,6 +204,7 @@ void field::raise_event(card_set event_cards, uint32_t event_code, effect* reaso
 	new_event.event_player = event_player;
 	new_event.event_value = event_value;
 	new_event.global_id = infos.event_id;
+	team_stamp_event(new_event);
 }
 void field::raise_single_event(card* trigger_card, card_set* event_cards, uint32_t event_code, effect* reason_effect, uint32_t reason, uint8_t reason_player, uint8_t event_player, uint32_t event_value) {
 	auto& new_event = core.single_event.emplace_back();
@@ -220,6 +222,7 @@ void field::raise_single_event(card* trigger_card, card_set* event_cards, uint32
 	new_event.event_player = event_player;
 	new_event.event_value = event_value;
 	new_event.global_id = infos.event_id;
+	team_stamp_event(new_event);
 }
 int32_t field::check_event(uint32_t code, tevent* pe) {
 	for(const auto& ev : core.point_event) {
@@ -1071,10 +1074,16 @@ bool field::process(Processors::QuickEffect& arg) {
 			}
 		}
 		// delayed quick
-		for(auto eit = core.delayed_quick.begin(); eit != core.delayed_quick.end();) {
-			effect* peffect = eit->first;
-			const tevent& evt = eit->second;
-			++eit;
+		// (in the order things happened: the collection itself is ordered by memory address)
+		std::vector<const std::pair<effect*, tevent>*> delayed;
+		for(const auto& entry : core.delayed_quick)
+			delayed.push_back(&entry);
+		std::sort(delayed.begin(), delayed.end(), [](const auto* a, const auto* b) {
+			return a->first != b->first ? a->first->id < b->first->id : a->second.serial < b->second.serial;
+		});
+		for(const auto* entry : delayed) {
+			effect* peffect = entry->first;
+			const tevent& evt = entry->second;
 			peffect->set_activate_location();
 			if(peffect->is_chainable(priority) && peffect->is_activateable(priority, evt, TRUE, FALSE, FALSE)) {
 				card* phandler = peffect->get_handler();

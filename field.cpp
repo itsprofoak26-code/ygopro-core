@@ -1520,16 +1520,78 @@ void field::team_add_helper(card* pcard) {
 		effect* peffect = entry.second;
 		if(peffect->team_lock && peffect->team_lock_chain == ch.chain_id && !(peffect->team_lock & bit)) {
 			peffect->team_lock |= bit;
-			team_lock_message(peffect, bit, true);
+			team_lock_message(peffect, peffect->effect_owner, bit, true);
 		}
 	}
 }
-void field::team_lock_message(const effect* peffect, uint8_t mask, bool add) {
+void field::team_announce_lock(const effect* peffect, bool add) {
+	if(peffect->team_lock) {
+		team_lock_message(peffect, peffect->effect_owner, peffect->team_lock, add);
+		return;
+	}
+	// An effect of another card that binds one duelist of a team (e.g. Droll & Lock Bird)
+	if(!is_team_play() || (peffect->type & EFFECT_TYPE_ACTIONS) || !(peffect->type & EFFECT_TYPE_FIELD))
+		return;
+	switch(peffect->code) {
+	case EFFECT_CANNOT_ACTIVATE:
+	case EFFECT_CANNOT_SPECIAL_SUMMON:
+	case EFFECT_CANNOT_SUMMON:
+	case EFFECT_CANNOT_MSET:
+	case EFFECT_CANNOT_SSET:
+	case EFFECT_CANNOT_FLIP_SUMMON:
+	case EFFECT_CANNOT_DRAW:
+	case EFFECT_CANNOT_TO_HAND:
+		break;
+	default:
+		return;
+	}
+	const auto sides = teams();
+	if(std::none_of(sides.begin(), sides.end(), [&](uint8_t team) { return peffect->team_duelist[team] < TEAM_MAX_DUELISTS; }))
+		return; // the same for everyone: nobody to single out
+	for(const uint8_t team : sides) {
+		const auto duelist = peffect->team_duelist[team];
+		const auto mask = duelist < TEAM_MAX_DUELISTS ? 1u << duelist : (1u << team_size[team]) - 1;
+		if(team == peffect->effect_owner ? peffect->s_range : peffect->o_range)
+			team_lock_message(peffect, team, static_cast<uint8_t>(mask), add);
+	}
+}
+void field::team_stamp_event(tevent& evt) {
+	constexpr uint32_t PRIVATE = LOCATION_HAND | LOCATION_DECK | LOCATION_EXTRA;
+	evt.serial = ++core.event_serial;
+	if(!is_team_play() || !evt.event_cards)
+		return;
+	for(auto* pcard : evt.event_cards->container) {
+		if(!is_team(pcard->current.controler) || !(pcard->current.location & PRIVATE))
+			continue;
+		auto& found = evt.duelists[pcard->current.controler];
+		if(found == DUELIST_ANY)
+			found = pcard->duelist;
+		else if(found != pcard->duelist)
+			found = TEAM_EVENT_MIXED;
+	}
+}
+uint8_t field::team_event_duelist(const tevent& evt, uint8_t team) const {
+	constexpr uint32_t PRIVATE = LOCATION_HAND | LOCATION_DECK | LOCATION_EXTRA;
+	// Whoever had the cards when it happened, even if the cards have moved on since
+	uint8_t found = evt.duelists[team];
+	if(found != DUELIST_ANY || !evt.event_cards)
+		return found;
+	for(auto* pcard : evt.event_cards->container) {
+		if(pcard->current.controler != team || !(pcard->current.location & PRIVATE))
+			continue;
+		if(found == DUELIST_ANY)
+			found = pcard->duelist;
+		else if(found != pcard->duelist)
+			return TEAM_EVENT_MIXED;
+	}
+	return found;
+}
+void field::team_lock_message(const effect* peffect, uint8_t team, uint8_t mask, bool add) {
 	for(uint8_t d = 0; d < 3; ++d) {
 		if(!((mask >> d) & 1))
 			continue;
 		auto message = pduel->new_message(MSG_TEAM_LOCK);
-		message->write<uint8_t>(peffect->effect_owner);
+		message->write<uint8_t>(team);
 		message->write<uint8_t>(d);
 		message->write<uint8_t>(add ? 1 : 0);
 		message->write<uint8_t>(peffect->code == 0 ? 0 : 1); // 0: only the text of a restriction
@@ -1606,17 +1668,8 @@ void field::team_choose_from_event(chain& ch) {
 		// Rule 1: an effect activated from its duelist's hand is already bound on its own team
 		if(team == ch.triggering_player && team == ch.triggering_controler && (ch.triggering_location & PRIVATE))
 			continue;
-		uint8_t found = DUELIST_ANY;
-		bool mixed = false;
-		for(auto* pcard : ch.evt.event_cards->container) {
-			if(pcard->current.controler != team || !(pcard->current.location & PRIVATE))
-				continue;
-			if(found == DUELIST_ANY)
-				found = pcard->duelist;
-			else if(found != pcard->duelist)
-				mixed = true;
-		}
-		if(found == DUELIST_ANY || mixed)
+		const uint8_t found = team_event_duelist(ch.evt, team);
+		if(found == DUELIST_ANY || found == TEAM_EVENT_MIXED)
 			continue;
 		ch.team_choice[team] = found;
 		auto message = pduel->new_message(MSG_HINT);
@@ -1740,8 +1793,7 @@ void field::add_effect(effect* peffect, uint8_t owner_player) {
 			effects.cheff.insert(peffect);
 		if(peffect->is_flag(EFFECT_FLAG_COUNT_LIMIT))
 			effects.rechargeable.insert(peffect);
-		if(peffect->team_lock)
-			team_lock_message(peffect, peffect->team_lock, true);
+		team_announce_lock(peffect, true);
 		if(peffect->is_flag(EFFECT_FLAG_PLAYER_TARGET) && peffect->is_flag(EFFECT_FLAG_CLIENT_HINT)) {
 			for(const uint8_t team : teams()) {
 				if(!(team == owner_player ? peffect->s_range : peffect->o_range))
@@ -1794,8 +1846,7 @@ void field::remove_effect(effect* peffect) {
 		if(peffect->is_flag(EFFECT_FLAG_COUNT_LIMIT))
 			effects.rechargeable.erase(peffect);
 		core.reseted_effects.insert(peffect);
-		if(peffect->team_lock)
-			team_lock_message(peffect, peffect->team_lock, false);
+		team_announce_lock(peffect, false);
 		if(peffect->is_flag(EFFECT_FLAG_PLAYER_TARGET) && peffect->is_flag(EFFECT_FLAG_CLIENT_HINT)) {
 			for(const uint8_t team : teams()) {
 				if(!(team == peffect->effect_owner ? peffect->s_range : peffect->o_range))
