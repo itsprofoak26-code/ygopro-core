@@ -247,9 +247,43 @@ local function adapt_comparison(name1,args1,op,name2,args2)
 	return (first and opposing(name1,args1) or "Duel."..name1..args1)..op..(second and opposing(name2,args2) or "Duel."..name2..args2)
 end
 -- Card scripts that name both players as 0 and 1 are adapted while they load (interpreter::load_script)
--- Evenly Matched: every opposing team with more cards than you banishes its own surplus. The number
--- depends on the team, so it cannot be worked out for all of them together.
+-- Cards whose numbers depend on the team, so they cannot be worked out for all of them together.
+-- Evenly Matched: every opposing team with more cards than you banishes its own surplus.
+-- Nibiru: tributes everything; every opposing team that lost monsters gets a token with their ATK and DEF.
 local OWN_SCRIPTS={
+	["c27204311.lua"]=[[
+function s.operation(e,tp,eg,ep,ev,re,r,rp)
+	local c=e:GetHandler()
+	local g=Duel.GetMatchingGroup(aux.FaceupFilter(Card.IsReleasableByEffect),tp,LOCATION_MZONE,LOCATION_MZONE,nil)
+	if Duel.Release(g,REASON_EFFECT)==0 then return end
+	if not c:IsRelateToEffect(e) then return end
+	local og=Duel.GetOperatedGroup()
+	if Duel.GetLocationCount(tp,LOCATION_MZONE)<=0 or Duel.SpecialSummon(c,0,tp,tp,false,false,POS_FACEUP)==0 then return end
+	local separate=false
+	for _,team in ipairs(Duel.GetTeams(tp)) do
+		local lost=og:Filter(function(tc) return tc:GetPreviousControler()==team end,nil)
+		if team~=tp and #lost>0 and Duel.GetMZoneCount(team,nil,tp)>0 then
+			local atk=lost:GetSum(s.operationvalueatk)
+			local def=lost:GetSum(s.operationvaluedef)
+			if Duel.IsPlayerCanSpecialSummonMonster(tp,id+1,0,TYPES_TOKEN,atk,def,11,RACE_ROCK,ATTRIBUTE_LIGHT,POS_FACEUP,team) then
+				if not separate then Duel.BreakEffect() separate=true end
+				local token=Duel.CreateToken(tp,id+1)
+				if Duel.SpecialSummonStep(token,0,tp,team,false,false,POS_FACEUP) then
+					for code,value in pairs{[EFFECT_SET_ATTACK]=atk,[EFFECT_SET_DEFENSE]=def} do
+						local e1=Effect.CreateEffect(c)
+						e1:SetType(EFFECT_TYPE_SINGLE)
+						e1:SetCode(code)
+						e1:SetValue(value)
+						e1:SetReset(RESET_EVENT|RESETS_STANDARD)
+						token:RegisterEffect(e1)
+					end
+				end
+			end
+		end
+	end
+	if separate then Duel.SpecialSummonComplete() end
+end
+]],
 	["c15693423.lua"]=[[
 local function surplus(tp,team,extra)
 	if Duel.IsPlayerAffectedByEffect(team,30459350) then return 0 end
