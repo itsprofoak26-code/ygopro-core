@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 #include <cstring> //std::memcpy
+#include <string>
 #include <utility> //std::exchange
 #include <vector>
 #include "duel.h"
@@ -221,6 +222,26 @@ bool interpreter::load_script(const char* buffer, int len, const char* script_na
 	if(!buffer)
 		return false;
 	++no_action;
+	std::string adapted;
+	if(pduel->game_field->is_multi() && len > 0) {
+		// Scripts that keep something for player 0 and player 1 do so for every team
+		const auto top = lua_gettop(current_state);
+		luaL_checkstack(current_state, 5, nullptr);
+		lua_getglobal(current_state, "Duel");
+		if(lua_istable(current_state, -1) && lua_getfield(current_state, -1, "AdaptScript") == LUA_TFUNCTION) {
+			lua_pushlstring(current_state, buffer, len);
+			size_t size = 0;
+			if(lua_pcall(current_state, 1, 1, 0) == LUA_OK) {
+				if(const char* text = lua_tolstring(current_state, -1, &size)) {
+					adapted.assign(text, size);
+					buffer = adapted.data();
+					len = static_cast<int>(size);
+				}
+			} else
+				pduel->handle_message(lua_get_string_or_empty(current_state, -1), OCG_LOG_TYPE_ERROR);
+		}
+		lua_settop(current_state, top);
+	}
 	if(ensure_luaL_stack(luaL_loadbuffer, current_state, buffer, len, script_name) != LUA_OK
 	   || lua_pcall(current_state, 0, 0, 0) != LUA_OK) {
 		pduel->handle_message(lua_get_string_or_empty(current_state, -1), OCG_LOG_TYPE_ERROR);
@@ -230,6 +251,12 @@ bool interpreter::load_script(const char* buffer, int len, const char* script_na
 	}
 	--no_action;
 	return true;
+}
+// Three or four teams: "1 - tp" also equals each opposing team's number (see lua/lvm_teams.c), and the
+// functions that act on a player understand it
+bool interpreter::open_teams(const char* script, int len) {
+	lua_setwarnf(lua_state, nullptr, lua_state);
+	return load_script(script, len, "teams");
 }
 //Load a card script (if not already loaded) and push the corresponding cXXXXXX table on the stack, +1 -0
 bool interpreter::load_card_script(uint32_t code) {
@@ -388,12 +415,20 @@ inline bool interpreter::ret_fail(const char* message, bool error) {
 }
 bool interpreter::call_function(int param_count, int ret_count) {
 	push_param(current_state);
+	// Three or four teams: only the reacting effect's own functions see just the team it answers
+	auto* game_field = pduel->game_field;
+	const bool clear_focus = game_field && game_field->is_multi() && !std::exchange(game_field->core.focus_kept, false);
+	const auto focus_player = game_field ? game_field->core.focus_player : uint8_t{ PLAYER_NONE };
+	if(clear_focus)
+		game_field->core.focus_player = PLAYER_NONE;
 	auto ret = true;
 	if(call_lua(current_state, param_count, ret_count) != LUA_OK) {
 		pduel->handle_message(lua_get_string_or_empty(current_state, -1), OCG_LOG_TYPE_ERROR);
 		lua_pop(current_state, 1);
 		ret = false;
 	}
+	if(clear_focus)
+		game_field->core.focus_player = focus_player;
 	return ret;
 }
 bool interpreter::call_function(int32_t function, uint32_t param_count, int32_t ret_count) {

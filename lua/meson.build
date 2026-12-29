@@ -52,7 +52,7 @@ lua_lib = static_library(
 			'src/ltablib.c',
 			'src/ltm.c',
 			'src/lundump.c',
-			'src/lvm.c',
+			'lvm_teams.c',
 			'src/lzio.c',
 		]),
 	],

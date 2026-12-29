@@ -63,7 +63,7 @@ struct chain {
 	uint16_t chain_id;
 	uint16_t triggering_location;
 	uint8_t triggering_duelist{ 0 }; // team play: duelist of the card when the effect was activated
-	uint8_t team_choice[2]{ DUELIST_ANY, DUELIST_ANY }; // team play: duelist chosen for each team
+	uint8_t team_choice[TEAM_SLOTS]{ DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY }; // team play: duelist chosen for each team
 	uint8_t team_user{ DUELIST_ANY }; // team play: duelist of the triggering team who used the card
 	uint8_t team_helpers{ 0 }; // team play: bit mask of teammates whose own cards helped pay for it
 	uint32_t triggering_sequence;
@@ -168,11 +168,11 @@ struct field_info {
 	uint32_t field_id{ 1 };
 	uint16_t copy_id{ 1 };
 	int16_t turn_id{ 0 };
-	int16_t turn_id_by_player[2]{ 0,0 };
+	int16_t turn_id_by_player[TEAM_SLOTS]{};
 	uint32_t card_id{ 1 };
 	uint16_t phase{ 0 };
 	uint8_t turn_player{ 0 };
-	uint8_t priorities[2]{ 0,0 };
+	uint8_t priorities[TEAM_SLOTS]{};
 	bool can_shuffle{ true };
 };
 struct lpcost {
@@ -211,8 +211,8 @@ struct processor {
 	using chain_limit_list = std::vector<chain_limit_t>;
 	struct action_value_t {
 		int32_t check_function;
-		uint16_t player_amount[2];
-		uint16_t duelist_amount[2][3]{}; // team play: the same, per duelist
+		uint16_t player_amount[TEAM_SLOTS];
+		uint16_t duelist_amount[TEAM_SLOTS][3]{}; // team play: the same, per duelist
 	};
 	using action_counter_t = std::unordered_map<uint32_t, action_value_t>;
 
@@ -268,11 +268,11 @@ struct processor {
 	card_set special_summoning;
 	card_set ss_tograve_set;
 	card_set equiping_cards;
-	card_set control_adjust_set[2];
+	card_set control_adjust_set[TEAM_SLOTS];
 	card_set unique_destroy_set;
 	card_set self_destroy_set;
 	card_set self_tograve_set;
-	card_set trap_monster_adjust_set[2];
+	card_set trap_monster_adjust_set[TEAM_SLOTS];
 	card_set release_cards;
 	card_set release_cards_ex;
 	card_set release_cards_ex_oneof;
@@ -289,12 +289,12 @@ struct processor {
 	effect_set_v extra_szone_effects;
 	std::set<effect*> reseted_effects;
 	std::unordered_map<card*, uint32_t> readjust_map;
-	std::unordered_set<card*> unique_cards[2];
+	std::unordered_set<card*> unique_cards[TEAM_SLOTS];
 	effect_count_map effect_count_code;
 	effect_count_map effect_count_code_duel;
 	effect_count_map effect_count_code_chain;
-	std::unordered_map<uint32_t, uint32_t> spsummon_once_map[2];
-	std::unordered_map<uint32_t, uint32_t> spsummon_once_map_rst[2];
+	std::unordered_map<uint32_t, uint32_t> spsummon_once_map[TEAM_SLOTS];
+	std::unordered_map<uint32_t, uint32_t> spsummon_once_map_rst[TEAM_SLOTS];
 	std::multimap<int32_t, card*, std::greater<int32_t>> xmaterial_lst;
 	uint32_t global_flag;
 	uint32_t pre_field[2];
@@ -325,10 +325,10 @@ struct processor {
 	uint8_t attack_cost_paid;
 	bool attack_rollback;
 	uint8_t effect_damage_step;
-	int32_t battle_damage[2];
-	int32_t summon_count[2];
-	uint8_t extra_summon[2];
-	int32_t spe_effect[2];
+	int32_t battle_damage[TEAM_SLOTS];
+	int32_t summon_count[TEAM_SLOTS];
+	uint8_t extra_summon[TEAM_SLOTS];
+	int32_t spe_effect[TEAM_SLOTS];
 	uint64_t duel_options;
 	uint32_t copy_reset;
 	uint8_t copy_reset_count;
@@ -346,45 +346,59 @@ struct processor {
 	card* chain_attack_target;
 	uint8_t attack_player;
 	bool selfdes_disabled;
-	bool overdraw[2];
+	bool overdraw[TEAM_SLOTS];
 	int32_t check_level;
 	bool shuffle_check_disabled;
 	// Team play: duelist chosen to receive cards moving into each team's hand/Deck/Extra Deck.
 	// DUELIST_ANY means no choice was made (keep the card's duelist, or return it to its owner).
-	uint8_t team_dest_duelist[2]{ DUELIST_ANY, DUELIST_ANY };
+	uint8_t team_dest_duelist[TEAM_SLOTS]{ DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY };
 	// Team play: the duelist of each team performing the action being checked (e.g. who is drawing),
 	// so per-duelist player effects (effect::team_duelist) can tell whether they apply
-	uint8_t team_check_duelist[2]{ DUELIST_ANY, DUELIST_ANY };
+	uint8_t team_check_duelist[TEAM_SLOTS]{ DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY };
 	// Team play: bit mask of the duelists whose restrictions matter for the check being made
 	// (whose card it is, and who is using the effect). 0: unknown, nobody's restrictions block.
-	uint8_t team_check_mask[2]{ 0, 0 };
+	uint8_t team_check_mask[TEAM_SLOTS]{};
 	// Team play: the duelist of each team who started its latest action (set by the host)
-	uint8_t team_actor[2]{ DUELIST_ANY, DUELIST_ANY };
+	uint8_t team_actor[TEAM_SLOTS]{ DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY };
 	card* team_proc_card{ nullptr }; // team play: monster being Special Summoned by its procedure...
 	uint8_t team_proc_user{ DUELIST_ANY }; // ...and who is summoning it
-	uint16_t team_activity[2][3][8]{}; // team play: this turn's activity [team][duelist][ActivityType]
-	bool shuffle_hand_check[2];
-	bool shuffle_deck_check[2];
+	uint16_t team_activity[TEAM_SLOTS][3][8]{}; // team play: this turn's activity [team][duelist][ActivityType]
+	bool shuffle_hand_check[TEAM_SLOTS];
+	bool shuffle_deck_check[TEAM_SLOTS];
 	bool deck_reversed;
 	bool remove_brainwashing;
 	bool flip_delayed;
 	bool damage_calculated;
 	bool hand_adjusted;
-	uint8_t summon_state_count[2];
-	uint8_t normalsummon_state_count[2];
-	uint8_t flipsummon_state_count[2];
-	uint8_t spsummon_state_count[2];
-	uint8_t spsummon_state_count_rst[2];
-	uint8_t spsummon_state_count_tmp[2];
+	uint8_t summon_state_count[TEAM_SLOTS];
+	uint8_t normalsummon_state_count[TEAM_SLOTS];
+	uint8_t flipsummon_state_count[TEAM_SLOTS];
+	uint8_t spsummon_state_count[TEAM_SLOTS];
+	uint8_t spsummon_state_count_rst[TEAM_SLOTS];
+	uint8_t spsummon_state_count_tmp[TEAM_SLOTS];
 	bool spsummon_rst;
-	uint8_t attack_state_count[2];
-	uint8_t battle_phase_count[2];
-	uint8_t battled_count[2];
+	uint8_t attack_state_count[TEAM_SLOTS];
+	uint8_t battle_phase_count[TEAM_SLOTS];
+	uint8_t battled_count[TEAM_SLOTS];
 	bool phase_action;
-	uint32_t hint_timing[2];
+	uint32_t hint_timing[TEAM_SLOTS];
 	uint8_t current_player;
 	uint8_t conti_player{ PLAYER_NONE };
 	bool force_turn_end;
+	// Three or four teams
+	uint8_t attacked_team{ PLAYER_NONE };   // the team the current attack is declared on
+	uint8_t attacked_this_turn{ 0 };        // teams attacked this turn (bit = team index)
+	uint8_t battle_tokens[TEAM_SLOTS]{};    // battle token: bit = index of each team whose attack gave it
+	bool team_out[TEAM_SLOTS]{};            // eliminated
+	uint8_t team_leaving[TEAM_SLOTS]{};     // has lost (1 LP, 2 no card to draw, 3 card effect), cards still to be removed
+	uint8_t place_other{ PLAYER_NONE };     // zone choice: whose zones the upper half of the mask is
+	bool place_all{ false };                // zone choice: use place_blocked
+	uint64_t place_blocked{ 0 };            // zone choice over every team, 16 bits per team from the chooser
+	uint64_t operation_result{ 0 };         // what the last operation function returned, not cut to 32 bits
+	uint8_t last_tributed_team{ PLAYER_NONE }; // whose monster was last tributed by an opposing team
+	uint8_t focus_player{ PLAYER_NONE };    // reactive effect: for this team...
+	bool focus_kept{ false };               // the next script function called is the effect's own
+	uint8_t focus_team{ PLAYER_NONE };      // ...only this opposing team is affected
 	action_counter_t summon_counter;
 	action_counter_t normalsummon_counter;
 	action_counter_t spsummon_counter;
@@ -416,7 +430,7 @@ struct processor {
 class field {
 public:
 	duel* pduel;
-	std::array<player_info,2> player;
+	std::array<player_info,TEAM_SLOTS> player;
 	card* temp_card;
 	field_info infos;
 	//lpcost cost[2];
@@ -475,11 +489,75 @@ public:
 	bool is_flag(uint64_t flag) const;
 	// Team play helpers
 	bool is_team_play() const { return is_flag(DUEL_TEAM_PLAY); }
+	// Three or four teams. Two-team duels use ids 0 and 1; see TEAM_BASE.
+	uint8_t team_count{ 2 };
+	struct team_list {
+		uint8_t ids[MAX_TEAMS]{};
+		uint8_t count{ 0 };
+		void push(uint8_t id) { ids[count++] = id; }
+		const uint8_t* begin() const { return ids; }
+		const uint8_t* end() const { return ids + count; }
+		bool has(uint8_t id) const { return std::find(begin(), end(), id) != end(); }
+	};
+	bool set_team_count(uint8_t count);          // before any card is added
+	bool is_multi() const { return team_count > 2; }
+	uint8_t team_id(uint32_t index) const { return static_cast<uint8_t>(is_multi() ? TEAM_BASE + index : index); }
+	uint8_t team_index(uint8_t team) const { return static_cast<uint8_t>(is_multi() ? team - TEAM_BASE : team); }
+	bool is_team(uint32_t id) const { return is_multi() ? (id >= TEAM_BASE && id < static_cast<uint32_t>(TEAM_BASE + team_count)) : id <= 1; }
+	// "Every team opposing X", as a script's 1 - X gives it
+	bool is_opposing_set(uint32_t id) const { return is_multi() && id >= OPPOSING_FIRST && id <= OPPOSING_LAST; }
+	uint8_t pass_turn(uint8_t team);             // whose turn is next, ending battle tokens on the way
+	uint8_t next_team(uint8_t team) const;       // next in turn order still in the duel
+	uint8_t prev_team(uint8_t team) const;       // next to respond: responses go in reverse turn order
+	team_list teams() const { return teams_from(team_id(0)); }
+	team_list teams_from(uint8_t team) const;    // this team, then the others in turn order
+	team_list opposing(uint8_t team, bool everyone = false) const;
+	uint8_t opponent(uint8_t team) const;        // the one opposing team, or the nearest one
+	uint8_t responder_after(uint8_t team) const; // who may respond after this team acted or passed
+	uint8_t nth_side(uint8_t first, uint8_t n) const; // the n-th team, starting with this one
+	uint8_t receiving_team(uint8_t playerid);    // whose field "your opponent's field" is, for a monster given away
+	void clear_priorities();
+	bool all_passed() const;
+	uint64_t disabled_zones() const;             // 16 bits per team
+	void disable_zones(effect* peffect, uint64_t zones); // EFFECT_DISABLE_FIELD's zones
+	uint32_t zone_shift(uint8_t from, uint8_t team) const; // where a team's zones sit in a zone mask made by `from`
+	void disabled_zones_message();
+	void return_control(bool to_owner);          // monsters in control_adjust_set go to who should have them
+	bool choose_attacked_team(Processors::BattleCommand& arg); // false: a player is being asked
+	void hint_event(uint64_t desc);              // HINT_EVENT for every team
+	void hint_event_opposing(uint64_t desc);     // HINT_EVENT for the teams opposing the turn player
+	void reset_shuffle_checks();
+	void shuffle_checked();
+	uint8_t attacked_side() const;               // the team being attacked by the turn player
+	bool to_team(uint8_t& id) const;             // turns a script's player argument into one team
+	int64_t script_player(uint8_t id) const { return is_opposing_set(id) ? static_cast<int8_t>(id) : id; } // a stored player argument, handed back
+	bool same_team(uint8_t arg, uint8_t team) const; // does a script's player argument include the team?
+	struct side { uint8_t team; uint32_t location; };
+	std::vector<side> side_list(uint8_t self, uint32_t location1, uint32_t location2) const;
+	uint8_t emz_neighbour(uint8_t team, uint32_t sequence) const; // who shares Extra Monster Zone 5 or 6
+	bool shares_extra_zone(const card* a, const card* b) const;   // two teams' cards meeting at a shared Extra Monster Zone
+	void get_cards_across(card_set* cset, uint32_t zones, const card* pcard, bool column) const; // other side of a link or column
+	bool is_zone_across_useable(const card* pcard, uint32_t zone);
+	bool can_be_attacked(uint8_t team) const;    // has already had a turn
+	bool can_be_attacked_directly(uint8_t team) const; // no battle token
+	void give_battle_tokens();
+	void expire_battle_tokens(uint8_t attacker);
+	void battle_token_message(uint8_t team);
+	bool check_eliminations();                   // true: the duel is over
+	void eliminate_team(uint8_t team);
+	void link_shared_zones();
+	void set_focus(uint8_t playerid, const effect* peffect, const tevent& e);
+	struct focus_guard {
+		field& f;
+		uint8_t player, team;
+		explicit focus_guard(field& f_) : f(f_), player(f_.core.focus_player), team(f_.core.focus_team) {}
+		~focus_guard() { f.core.focus_player = player; f.core.focus_team = team; }
+	};
 	// Team play: number of duelists in each team (from the cards added; 0 = an empty practice team)
-	uint8_t team_size[2]{ 0, 0 };
+	uint8_t team_size[TEAM_SLOTS]{};
 	// "cannot lose" effects, plus team play's empty practice team, which never loses
 	bool team_cannot_lose(uint8_t playerid, uint32_t code) {
-		if(is_team_play() && playerid <= 1 && team_size[playerid] == 0)
+		if(is_team_play() && is_team(playerid) && team_size[playerid] == 0)
 			return true;
 		return is_player_affected_by_effect(playerid, code) != nullptr;
 	}

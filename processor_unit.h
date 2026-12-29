@@ -6,6 +6,7 @@
 #ifndef PROCESSOR_UNIT_H_
 #define PROCESSOR_UNIT_H_
 
+#include <vector>
 #include <cstdint>
 #include <map> //std::multimap
 #include <memory> //std::unique_ptr
@@ -40,7 +41,7 @@ struct Turn : public Process<false> {
 };
 struct RefreshLoc : public Process<false> {
 	uint8_t dis_count;
-	uint32_t previously_disabled_locations;
+	uint64_t previously_disabled_locations;
 	effect* current_disable_field_effect;
 	RefreshLoc(uint16_t step_) :
 		Process(step_), dis_count(0), previously_disabled_locations(0),
@@ -115,6 +116,7 @@ struct SelectPlace : public Process<true> {
 	uint8_t count;
 	uint32_t flag;
 	bool disable_field;
+	uint64_t blocked{ 0 }; // three or four teams: 16 bits per team, in turn order from the chooser
 	SelectPlace(uint16_t step_, uint8_t playerid_, uint32_t flag_, uint8_t count_) :
 		Process(step_), playerid(playerid_), count(count_), flag(flag_), disable_field(false) {}
 };
@@ -207,13 +209,14 @@ struct PointEvent : public Process<false> {
 	bool skip_new;
 	PointEvent(uint16_t step_, bool skip_trigger_, bool skip_freechain_, bool skip_new_) :
 		Process(step_), skip_trigger(skip_trigger_), skip_freechain(skip_freechain_), skip_new(skip_new_) {}
+	uint8_t other_side{ 1 }; // for the step going through the other teams
 };
 struct QuickEffect : public Process<false> {
 	bool skip_freechain;
-	bool is_opponent;
+	uint8_t is_opponent; // 0 the turn player, then each other team in response order
 	uint8_t priority_player;
 	QuickEffect(uint16_t step_, bool skip_freechain_, uint8_t priority_player_) :
-		Process(step_), skip_freechain(skip_freechain_), is_opponent(false), priority_player(priority_player_) {}
+		Process(step_), skip_freechain(skip_freechain_), is_opponent(0), priority_player(priority_player_) {}
 };
 struct IdleCommand : public Process<false> {
 	uint8_t phase_to_change_to;
@@ -223,16 +226,18 @@ struct IdleCommand : public Process<false> {
 };
 struct PhaseEvent : public Process<false> {
 	uint16_t phase;
-	bool is_opponent;
-	bool priority_passed;
+	uint8_t is_opponent; // 0 the turn player, then each other team in response order
+	uint8_t priority_passed;
 	PhaseEvent(uint16_t step_, uint16_t phase_) :
-		Process(step_), phase(phase_), is_opponent(false), priority_passed(false) {}
+		Process(step_), phase(phase_), is_opponent(0), priority_passed(0) {}
 };
 struct BattleCommand : public Process<false> {
 	uint16_t phase_to_change_to;
 	bool forced_attack;
 	bool forced_attack_done;
 	bool is_replaying_attack;
+	std::vector<uint8_t> attack_teams; // three or four teams: the teams offered
+	bool attack_team_chosen{ false }; // three or four teams: the team to attack has been picked
 	bool attack_announce_failed;
 	bool repeat_battle_phase;
 	bool second_battle_phase_is_optional;
@@ -330,7 +335,7 @@ struct Release : public Process<false> {
 struct SendTo : public Process<false> {
 	struct exargs {
 		card_set leave_field, leave_grave, detach;
-		bool check_decktop_visibility[2];
+		bool check_decktop_visibility[TEAM_SLOTS];
 		card_vector cv;
 		card_vector::iterator cvit;
 		effect* predirect;
@@ -381,13 +386,13 @@ struct MoveToField : public Process<false> {
 struct ChangePos : public Process<false> {
 	uint8_t reason_player;
 	bool enable;
-	bool oppo_selection;
+	uint8_t oppo_selection;
 	effect* reason_effect;
 	owned_lua<group> targets;
 	card_set to_grave_set;
 	ChangePos(uint16_t step_, owned_lua<group> targets_, effect* reason_effect_,
 					   uint8_t reason_player_, bool enable_) :
-		Process(step_), reason_player(reason_player_), enable(enable_), oppo_selection(false),
+		Process(step_), reason_player(reason_player_), enable(enable_), oppo_selection(0),
 		reason_effect(reason_effect_), targets(targets_) {}
 };
 struct OperationReplace : public Process<false> {
@@ -521,6 +526,7 @@ struct Damage : public Process<false> {
 	uint8_t playerid;
 	bool is_step;
 	bool is_reflected;
+	uint8_t reflected_to{ PLAYER_NONE };
 	uint32_t amount;
 	uint32_t reason;
 	card* reason_card;
@@ -602,10 +608,10 @@ struct SelfToGrave : public Process<false> {
 		Process(step_) {}
 };
 struct TrapMonsterAdjust : public Process<false> {
-	bool oppo_selection;
+	uint8_t oppo_selection;
 	card_set to_grave_set;
 	TrapMonsterAdjust(uint16_t step_) :
-		Process(step_), oppo_selection(false) {}
+		Process(step_), oppo_selection(0) {}
 };
 struct PayLPCost : public Process<false> {
 	uint8_t playerid;

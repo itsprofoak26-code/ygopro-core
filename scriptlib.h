@@ -194,6 +194,10 @@ namespace scriptlib {
 		return lua_get<T>(L, idx, def);
 	}
 
+	// A player number from a script, as one team ("1 - tp" with three or more teams: an opposing one)
+	uint8_t lua_get_player(lua_State* L, int idx);
+	uint8_t lua_get_player(lua_State* L, int idx, uint8_t def);
+
 	template<bool nil_allowed = false>
 	inline std::pair<card*, owned_lua<group>> lua_get_card_or_group(lua_State* L, int idx) {
 		if constexpr(nil_allowed) {

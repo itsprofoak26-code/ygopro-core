@@ -479,7 +479,10 @@ bool field::process(Processors::SelectChain& arg) {
 		message->write<uint8_t>(spe_count);
 		message->write<uint8_t>(forced);
 		message->write<uint32_t>(core.hint_timing[playerid]);
-		message->write<uint32_t>(core.hint_timing[1 - playerid]);
+		uint32_t other_timing = 0;
+		for(const uint8_t p : opposing(playerid, true))
+			other_timing |= core.hint_timing[p];
+		message->write<uint32_t>(other_timing);
 		core.select_chains.sort(chain::chain_operation_sort);
 		message->write<uint32_t>(core.select_chains.size());
 		for(const auto& ch : core.select_chains) {
@@ -563,6 +566,25 @@ bool field::process(Processors::SelectPlace& arg) {
 		message->write<uint8_t>(playerid);
 		message->write<uint8_t>(count);
 		message->write<uint32_t>(flag);
+		if(is_multi()) {
+			// Every team's blocked zones (the 32-bit mask only has room for two sides)
+			if(!std::exchange(core.place_all, false)) {
+				const auto other = std::exchange(core.place_other, PLAYER_NONE);
+				core.place_blocked = (~uint64_t{ 0 } << 16) | (flag & 0xffff);
+				if(is_team(other) && other != playerid) {
+					const auto shift = zone_shift(playerid, other);
+					core.place_blocked &= ~(uint64_t{ 0xffff } << shift);
+					core.place_blocked |= static_cast<uint64_t>(flag >> 16) << shift;
+				}
+			}
+			arg.blocked = core.place_blocked;
+			message->write<uint8_t>(team_count);
+			for(uint8_t i = 0; i < team_count; ++i) {
+				const uint8_t team = team_id((team_index(playerid) + i) % team_count);
+				message->write<uint8_t>(team);
+				message->write<uint16_t>(static_cast<uint16_t>(arg.blocked >> (16 * i)));
+			}
+		}
 		returns.set<int8_t>(0, 0);
 		return FALSE;
 	} else {
@@ -573,7 +595,7 @@ bool field::process(Processors::SelectPlace& arg) {
 		uint8_t pt = 0;
 		for(int8_t i = 0; i < count; ++i) {
 			uint8_t select_player = returns.at<uint8_t>(pt);
-			if(select_player > 1)
+			if(!is_team(select_player))
 				return retry();
 			const bool isplayerid = (select_player == playerid);
 			uint8_t location = returns.at<uint8_t>(pt + 1);
@@ -586,6 +608,14 @@ bool field::process(Processors::SelectPlace& arg) {
 			uint32_t to_check = 0x1u << sequence;
 			if(!ismzone)
 				to_check <<= 8;
+			if(is_multi()) {
+				const auto zone = static_cast<uint64_t>(to_check) << zone_shift(playerid, select_player);
+				if(zone & arg.blocked)
+					return retry();
+				arg.blocked |= zone;
+				pt += 3;
+				continue;
+			}
 			if(!isplayerid)
 				to_check <<= 16;
 			if(to_check & flag)
@@ -710,12 +740,11 @@ bool field::process(Processors::SelectCounter& arg) {
 	if(arg.step == 0) {
 		if(count == 0)
 			return TRUE;
-		uint8_t avail = self;
-		uint8_t fp = playerid;
 		uint32_t total = 0;
 		core.select_cards.clear();
-		for(int p = 0; p < 2; ++p) {
-			if(avail) {
+		for(const auto& s : side_list(playerid, self, oppo)) {
+			const uint8_t fp = s.team;
+			if(s.location) {
 				for(auto& pcard : player[fp].list_mzone) {
 					if(pcard && pcard->get_counter(countertype)) {
 						core.select_cards.push_back(pcard);
@@ -729,8 +758,6 @@ bool field::process(Processors::SelectCounter& arg) {
 					}
 				}
 			}
-			fp = 1 - fp;
-			avail = oppo;
 		}
 		if(count > total)
 			count = total;

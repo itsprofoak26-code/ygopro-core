@@ -38,6 +38,8 @@ OCGAPI int OCG_DuelProcess(OCG_Duel ocg_duel);
 OCGAPI void* OCG_DuelGetMessage(OCG_Duel ocg_duel, uint32_t* length);
 OCGAPI void OCG_DuelSetResponse(OCG_Duel ocg_duel, const void* buffer, uint32_t length);
 /* team play: the duelist of a team who started its latest action (0xff: unknown) */
+/* three or four teams (2 is the default): right after creating the duel. Returns 0 if it cannot. */
+OCGAPI int OCG_DuelSetTeamCount(OCG_Duel ocg_duel, uint8_t count);
 OCGAPI void OCG_DuelSetTeamActor(OCG_Duel ocg_duel, uint8_t team, uint8_t duelist);
 OCGAPI int OCG_LoadScript(OCG_Duel ocg_duel, const char* buffer, uint32_t length, const char* name);
 

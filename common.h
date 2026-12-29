@@ -56,6 +56,15 @@
 #define NO_FLIP_EFFECT     0x10000
 
 //Players
+// Three- and four-team duels use team ids TEAM_BASE..TEAM_BASE+3 (two-team duels keep 0 and 1, so the
+// ids never collide with PLAYER_NONE, PLAYER_ALL or PLAYER_SELFDES). In scripts "1 - tp" then gives an
+// id in OPPOSING_FIRST..OPPOSING_LAST, meaning "every team opposing tp".
+constexpr unsigned char TEAM_BASE = 8;
+constexpr unsigned char MAX_TEAMS = 4;
+constexpr unsigned char TEAM_SLOTS = TEAM_BASE + MAX_TEAMS;
+constexpr unsigned char OPPOSING_LAST = static_cast<unsigned char>(1 - TEAM_BASE);
+constexpr unsigned char OPPOSING_FIRST = static_cast<unsigned char>(1 - (TEAM_BASE + MAX_TEAMS - 1));
+
 #define PLAYER_SELFDES  5
 
 enum ActivityType : uint8_t {

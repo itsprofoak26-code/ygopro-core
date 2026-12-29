@@ -36,6 +36,7 @@ ocgcore_src = files([
 	'processor.cpp',
 	'processor_visit.cpp',
 	'scriptlib.cpp',
+	'teams.cpp',
 ])
 
 ocgcore_lib = library('ocgcore', ocgcore_src, cpp_args : ocg_args, link_args : linker_args, dependencies : lua_dep)

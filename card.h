@@ -158,8 +158,8 @@ public:
 	int32_t unique_function{};
 	effect* unique_effect{};
 	uint32_t spsummon_code{};
-	uint16_t spsummon_counter[2]{};
-	uint16_t spsummon_counter_rst[2]{};
+	uint16_t spsummon_counter[TEAM_SLOTS]{};
+	uint16_t spsummon_counter_rst[TEAM_SLOTS]{};
 	std::map<uint32_t, uint64_t> assume;
 	card* equiping_target{};
 	card* pre_equip_target{};

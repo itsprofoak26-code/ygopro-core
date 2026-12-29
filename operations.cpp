@@ -421,15 +421,15 @@ bool field::process(Processors::Draw& arg) {
 		uint32_t drawn = 0;
 		uint32_t public_count = 0;
 		// Team play: per-duelist "cannot draw" effects need to know which duelist draws
-		if(is_team_play() && playerid <= 1)
+		if(is_team_play() && is_team(playerid))
 			core.team_check_duelist[playerid] = arg.duelist == DUELIST_ANY ? resolve_draw_duelist(playerid, reason_effect) : arg.duelist;
 		bool can_draw = true;
 		if(!(reason & REASON_RULE)) {
-			const auto drawer = playerid <= 1 ? core.team_check_duelist[playerid] : DUELIST_ANY;
-			team_mask_guard guard(core.team_check_mask[playerid & 1], static_cast<uint8_t>(drawer < 3 ? 1u << drawer : 0));
+			const auto drawer = is_team(playerid) ? core.team_check_duelist[playerid] : DUELIST_ANY;
+			team_mask_guard guard(core.team_check_mask[is_team(playerid) ? playerid : 0], static_cast<uint8_t>(drawer < 3 ? 1u << drawer : 0));
 			can_draw = is_player_can_draw(playerid);
 		}
-		if(playerid <= 1)
+		if(is_team(playerid))
 			core.team_check_duelist[playerid] = DUELIST_ANY;
 		if(!can_draw) {
 			returns.set<int32_t>(0, 0);
@@ -510,7 +510,7 @@ bool field::process(Processors::Draw& arg) {
 			}
 			if(core.deck_reversed && (public_count < drawn)) {
 				message = pduel->new_message(MSG_CONFIRM_CARDS);
-				message->write<uint8_t>(1 - playerid);
+				message->write<uint8_t>(opponent(playerid));
 				message->write<uint32_t>(drawn_set.size());
 				for(auto& pcard : drawn_set) {
 					message->write<uint32_t>(pcard->data.code);
@@ -588,7 +588,8 @@ bool field::process(Processors::Damage& arg) {
 			pduel->lua->add_param<LuaParam::INT>(reason_player);
 			pduel->lua->add_param<LuaParam::CARD>(reason_card);
 			if (peff->check_value_condition(5)) {
-				playerid = 1 - playerid;
+				playerid = is_multi() && is_team(reason_player) && reason_player != playerid ? reason_player : opponent(playerid);
+				arg.reflected_to = playerid;
 				arg.is_reflected = true;
 				break;
 			}
@@ -617,7 +618,7 @@ bool field::process(Processors::Damage& arg) {
 	}
 	case 1: {
 		if(arg.is_reflected)
-			playerid = 1 - playerid;
+			playerid = arg.reflected_to;
 		if(arg.is_reflected || (reason & REASON_RRECOVER))
 			arg.step = 2;
 		core.hint_timing[playerid] |= TIMING_DAMAGE;
@@ -1005,17 +1006,17 @@ bool field::process(Processors::XyzOverlay& arg) {
 			if(prev_size >= 2)
 				std::sort(cv.begin() + (cur_size - prev_size), cv.end(), card::card_operation_sort);
 		}
-		duel::duel_message* decktop[2] = { nullptr, nullptr };
-		const size_t s[2] = { player[0].list_main.size(), player[1].list_main.size() };
+		duel::duel_message* decktop[TEAM_SLOTS]{};
+		size_t s[TEAM_SLOTS]{};
+		for(const uint8_t p : teams())
+			s[p] = player[p].list_main.size();
 		if(core.global_flag & GLOBALFLAG_DECK_REVERSE_CHECK) {
 			const auto m_end = materials->container.end();
-			if(s[0] > 0 && materials->container.find(player[0].list_main.back()) != m_end) {
-				decktop[0] = pduel->new_message(MSG_DECK_TOP);
-				decktop[0]->write<uint8_t>(0);
-			}
-			if(s[1] > 0 && materials->container.find(player[1].list_main.back()) != m_end) {
-				decktop[1] = pduel->new_message(MSG_DECK_TOP);
-				decktop[1]->write<uint8_t>(1);
+			for(const uint8_t p : teams()) {
+				if(s[p] > 0 && materials->container.find(player[p].list_main.back()) != m_end) {
+					decktop[p] = pduel->new_message(MSG_DECK_TOP);
+					decktop[p]->write<uint8_t>(p);
+				}
 			}
 		}
 		for(auto& pcard : cv) {
@@ -1450,7 +1451,7 @@ bool field::process(Processors::ControlAdjust& arg) {
 		card* pcard = *cit;
 		adjust_set.erase(cit);
 		pcard->reset(RESET_CONTROL, RESET_EVENT);
-		move_to_field(pcard, 1 - pcard->current.controler, 1 - pcard->current.controler, LOCATION_MZONE, pcard->current.position);
+		move_to_field(pcard, opponent(pcard->current.controler), opponent(pcard->current.controler), LOCATION_MZONE, pcard->current.position);
 		arg.step = 2;
 		return FALSE;
 	}
@@ -1507,22 +1508,26 @@ bool field::process(Processors::SelfDestroyUnique& arg) {
 				if(pcard->current.controler == playerid && pcard->unique_fieldid != UINT_MAX)
 					core.select_cards.push_back(pcard);
 			}
-			if(core.select_cards.size() == 0) {
-				playerid = 1 - playerid;
+			for(const uint8_t p : opposing(playerid, true)) {
+				if(!core.select_cards.empty())
+					break;
+				playerid = p;
 				for(auto& pcard : cset) {
-					if(pcard->current.controler == playerid && pcard->unique_fieldid != UINT_MAX)
+					if(pcard->current.controler == p && pcard->unique_fieldid != UINT_MAX)
 						core.select_cards.push_back(pcard);
 				}
 			}
-			if(core.select_cards.size() == 0) {
-				playerid = 1 - playerid;
+			for(const uint8_t p : opposing(playerid, true)) {
+				if(!core.select_cards.empty())
+					break;
+				playerid = p;
 				for(auto& pcard : cset) {
-					if(pcard->current.controler == playerid)
+					if(pcard->current.controler == p)
 						core.select_cards.push_back(pcard);
 				}
 			}
-			if(core.select_cards.size() == 0) {
-				playerid = 1 - playerid;
+			if(core.select_cards.empty()) {
+				playerid = opponent(playerid);
 				for(auto& pcard : cset) {
 					if(pcard->current.controler == playerid)
 						core.select_cards.push_back(pcard);
@@ -1634,7 +1639,7 @@ bool field::process(Processors::TrapMonsterAdjust& arg) {
 	case 1: {
 		uint8_t check_player = infos.turn_player;
 		if(oppo_selection)
-			check_player = 1 - infos.turn_player;
+			check_player = nth_side(infos.turn_player, oppo_selection);
 		refresh_location_info_instant();
 		int32_t fcount = get_useable_count(nullptr, check_player, LOCATION_SZONE, check_player, LOCATION_REASON::NONE);
 		if(fcount <= 0) {
@@ -1660,7 +1665,7 @@ bool field::process(Processors::TrapMonsterAdjust& arg) {
 	case 2: {
 		uint8_t check_player = infos.turn_player;
 		if(oppo_selection)
-			check_player = 1 - infos.turn_player;
+			check_player = nth_side(infos.turn_player, oppo_selection);
 		for(auto& pcard : return_cards.list) {
 			to_grave_set.insert(pcard);
 			core.trap_monster_adjust_set[check_player].erase(pcard);
@@ -1668,22 +1673,20 @@ bool field::process(Processors::TrapMonsterAdjust& arg) {
 		[[fallthrough]];
 	}
 	case 3: {
-		if(!oppo_selection) {
-			oppo_selection = true;
+		if(oppo_selection + 1 < teams().count) {
+			++oppo_selection;
 			arg.step = 0;
 		}
 		return FALSE;
 	}
 	case 4: {
-		uint8_t tp = infos.turn_player;
-		for(uint8_t p = 0; p < 2; ++p) {
+		for(const uint8_t tp : teams_from(infos.turn_player)) {
 			for(auto& pcard : core.trap_monster_adjust_set[tp]) {
 				pcard->reset(RESET_TURN_SET, RESET_EVENT);
 				if(!is_flag(DUEL_TRAP_MONSTERS_NOT_USE_ZONE))
 					refresh_location_info_instant();
 				move_to_field(pcard, tp, tp, LOCATION_SZONE, pcard->current.position, FALSE, 2);
 			}
-			tp = 1 - tp;
 		}
 		if(to_grave_set.size())
 			send_to(std::move(to_grave_set), nullptr, REASON_RULE, PLAYER_NONE, PLAYER_NONE, LOCATION_GRAVE, 0, POS_FACEUP);
@@ -2189,7 +2192,7 @@ bool field::process(Processors::SummonRule& arg) {
 		if(summon_procedure_effect && summon_procedure_effect->is_flag(EFFECT_FLAG_SPSUM_PARAM)) {
 			positions = (uint8_t)summon_procedure_effect->s_range & POS_FACEUP;
 			if(summon_procedure_effect->o_range)
-				targetplayer = 1 - sumplayer;
+				targetplayer = receiving_team(sumplayer);
 		}
 		effect_set eset;
 		filter_player_effect(sumplayer, EFFECT_FORCE_NORMAL_SUMMON_POSITION, &eset);
@@ -2749,7 +2752,7 @@ bool field::process(Processors::MonsterSet& arg) {
 		if(summon_procedure_effect && summon_procedure_effect->is_flag(EFFECT_FLAG_SPSUM_PARAM)) {
 			positions = (uint8_t)summon_procedure_effect->s_range & POS_FACEDOWN;
 			if(summon_procedure_effect->o_range)
-				targetplayer = 1 - setplayer;
+				targetplayer = receiving_team(setplayer);
 		}
 		target->enable_field_effect(false);
 		move_to_field(target, setplayer, targetplayer, LOCATION_MZONE, positions, FALSE, 0, zone, FALSE, LOCATION_REASON::SET);
@@ -3050,7 +3053,7 @@ bool field::process(Processors::SpSummonRule& arg) {
 			arg.step = 19;
 			return FALSE;
 		}
-		if(is_team_play() && sumplayer <= 1) {
+		if(is_team_play() && is_team(sumplayer)) {
 			// The monster will belong to whoever summons it. From the hand that is its holder; otherwise
 			// the duelist who clicked, unless their own restrictions forbid it (then its owner summons it).
 			const auto actor = core.team_actor[sumplayer];
@@ -3117,7 +3120,7 @@ bool field::process(Processors::SpSummonRule& arg) {
 			if(proc->o_range == 0)
 				targetplayer = sumplayer;
 			else
-				targetplayer = 1 - sumplayer;
+				targetplayer = receiving_team(sumplayer);
 		}
 		if(positions == 0)
 			positions = POS_FACEUP_ATTACK;
@@ -3167,14 +3170,12 @@ bool field::process(Processors::SpSummonRule& arg) {
 		return FALSE;
 	}
 	case 5: {
-		if(core.shuffle_hand_check[0])
-			shuffle(0, LOCATION_HAND);
-		if(core.shuffle_hand_check[1])
-			shuffle(1, LOCATION_HAND);
-		if(core.shuffle_deck_check[0])
-			shuffle(0, LOCATION_DECK);
-		if(core.shuffle_deck_check[1])
-			shuffle(1, LOCATION_DECK);
+		for(const uint8_t p : teams())
+			if(core.shuffle_hand_check[p])
+				shuffle(p, LOCATION_HAND);
+		for(const uint8_t p : teams())
+			if(core.shuffle_deck_check[p])
+				shuffle(p, LOCATION_DECK);
 		set_control(target, target->current.controler, 0, 0);
 		core.phase_action = true;
 		target->current.reason_effect = arg.summon_proc_effect;
@@ -3714,7 +3715,8 @@ bool field::process(Processors::SpSummon& arg) {
 		if(!cvo.empty()) {
 			if(cvo.size() > 1)
 				std::sort(cvo.begin(), cvo.end(), card::card_operation_sort);
-			core.hint_timing[1 - infos.turn_player] |= TIMING_SPSUMMON;
+			for(const uint8_t p : opposing(infos.turn_player, true))
+				core.hint_timing[p] |= TIMING_SPSUMMON;
 			for(auto& pcard : cvo)
 				emplace_process<Processors::SpSummonStep>(targets, pcard, zone);
 		}
@@ -3733,23 +3735,29 @@ bool field::process(Processors::SpSummon& arg) {
 			return TRUE;
 		}
 		bool tp = false, ntp = false;
-		std::set<uint32_t> spsummon_once_set[2];
+		std::set<uint32_t> spsummon_once_set[TEAM_SLOTS];
+		bool summoned[TEAM_SLOTS]{};
 		for(auto& pcard : targets->container) {
 			if(pcard->summon.player == infos.turn_player)
 				tp = true;
 			else
 				ntp = true;
+			summoned[pcard->summon.player] = true;
 			if(pcard->spsummon_code)
 				spsummon_once_set[pcard->summon.player].insert(pcard->spsummon_code);
 		}
 		if(tp)
 			set_spsummon_counter(infos.turn_player);
-		if(ntp)
-			set_spsummon_counter(1 - infos.turn_player);
-		for(auto& cit : spsummon_once_set[0])
-			++core.spsummon_once_map[0][cit];
-		for(auto& cit : spsummon_once_set[1])
-			++core.spsummon_once_map[1][cit];
+		if(ntp) {
+			for(const uint8_t p : opposing(infos.turn_player, true)) {
+				if(summoned[p])
+					set_spsummon_counter(p);
+			}
+		}
+		for(const uint8_t p : teams()) {
+			for(auto& cit : spsummon_once_set[p])
+				++core.spsummon_once_map[p][cit];
+		}
 		for(auto& pcard : targets->container) {
 			pcard->set_status(STATUS_SPSUMMON_STEP, FALSE);
 			pcard->set_status(STATUS_SPSUMMON_TURN, TRUE);
@@ -4233,6 +4241,8 @@ bool field::process(Processors::Release& arg) {
 				continue;
 			}
 			pcard->current.reason |= REASON_RELEASE;
+			if(is_multi() && pcard->current.controler != reason_player)
+				core.last_tributed_team = pcard->current.controler;
 		}
 		adjust_instant();
 		return FALSE;
@@ -4430,40 +4440,32 @@ bool field::process(Processors::SendTo& arg) {
 	case 4: {
 		arg.extra_args = std::make_unique<Processors::SendTo::exargs>();
 		auto& param = arg.extra_args;
-		param->check_decktop_visibility[0] = false;
-		param->check_decktop_visibility[1] = false;
+		for(const uint8_t p : teams())
+			param->check_decktop_visibility[p] = false;
 		param->cv.assign(targets->container.begin(), targets->container.end());
 		if(param->cv.size() > 1)
 			std::sort(param->cv.begin(), param->cv.end(), card::card_operation_sort);
 		if(core.global_flag & GLOBALFLAG_DECK_REVERSE_CHECK) {
-			int32_t d0 = static_cast<int32_t>(player[0].list_main.size() - 1), s0 = d0;
-			int32_t d1 = static_cast<int32_t>(player[1].list_main.size() - 1), s1 = d1;
+			int32_t d[TEAM_SLOTS]{}, s[TEAM_SLOTS]{};
+			for(const uint8_t p : teams())
+				d[p] = s[p] = static_cast<int32_t>(player[p].list_main.size() - 1);
 			for(auto& pcard : param->cv) {
 				if(pcard->current.location != LOCATION_DECK)
 					continue;
-				if((pcard->current.controler == 0) && (pcard->current.sequence == static_cast<uint32_t>(s0)))
-					--s0;
-				if((pcard->current.controler == 1) && (pcard->current.sequence == static_cast<uint32_t>(s1)))
-					--s1;
+				const auto p = pcard->current.controler;
+				if(pcard->current.sequence == static_cast<uint32_t>(s[p]))
+					--s[p];
 			}
-			if((s0 != d0) && (s0 > 0)) {
-				card* ptop = player[0].list_main[s0];
-				if(core.deck_reversed || (ptop->current.position == POS_FACEUP_DEFENSE)) {
-					auto message = pduel->new_message(MSG_DECK_TOP);
-					message->write<uint8_t>(0);
-					message->write<uint32_t>(static_cast<uint32_t>(d0 - s0));
-					message->write<uint32_t>(ptop->data.code);
-					message->write<uint32_t>(ptop->current.position);
-				}
-			}
-			if((s1 != d1) && (s1 > 0)) {
-				card* ptop = player[1].list_main[s1];
-				if(core.deck_reversed || (ptop->current.position == POS_FACEUP_DEFENSE)) {
-					auto message = pduel->new_message(MSG_DECK_TOP);
-					message->write<uint8_t>(1);
-					message->write<uint32_t>(d1 - s1);
-					message->write<uint32_t>(ptop->data.code);
-					message->write<uint32_t>(ptop->current.position);
+			for(const uint8_t p : teams()) {
+				if((s[p] != d[p]) && (s[p] > 0)) {
+					card* ptop = player[p].list_main[s[p]];
+					if(core.deck_reversed || (ptop->current.position == POS_FACEUP_DEFENSE)) {
+						auto message = pduel->new_message(MSG_DECK_TOP);
+						message->write<uint8_t>(p);
+						message->write<uint32_t>(static_cast<uint32_t>(d[p] - s[p]));
+						message->write<uint32_t>(ptop->data.code);
+						message->write<uint32_t>(ptop->current.position);
+					}
 				}
 			}
 		}
@@ -4519,7 +4521,7 @@ bool field::process(Processors::SendTo& arg) {
 		auto& param = arg.extra_args;
 		card* pcard = *param->cvit;
 		uint8_t oloc = pcard->current.location;
-		uint8_t playerid = pcard->sendto_param.playerid & 0x7;
+		uint8_t playerid = pcard->sendto_param.playerid & 0xf;
 		uint8_t dest = pcard->sendto_param.location;
 		uint8_t seq = pcard->sendto_param.sequence;
 		uint8_t control_player = pcard->overlay_target ? pcard->overlay_target->current.controler : pcard->current.controler;
@@ -4973,6 +4975,7 @@ bool field::process(Processors::MoveToField& arg) {
 			if(move_player != playerid)
 				flag = flag << 16;
 			flag = ~flag;
+			core.place_other = playerid;
 			auto message = pduel->new_message(MSG_HINT);
 			message->write<uint8_t>(HINT_SELECTMSG);
 			message->write<uint8_t>(move_player);
@@ -5034,7 +5037,7 @@ bool field::process(Processors::MoveToField& arg) {
 							continue;
 					}
 					peff->dec_count();
-					move_player = 1 - move_player;
+					move_player = opponent(move_player);
 				}
 			}
 
@@ -5050,6 +5053,7 @@ bool field::process(Processors::MoveToField& arg) {
 					flag = ((flag & 0xff) << 16) | 0xff00ffff;
 			}
 			flag |= 0xe080e080;
+			core.place_other = playerid;
 			auto message = pduel->new_message(MSG_HINT);
 			message->write<uint8_t>(HINT_SELECTMSG);
 			message->write<uint8_t>(move_player);
@@ -5280,7 +5284,7 @@ bool field::process(Processors::ChangePos& arg) {
 	case 1: {
 		uint8_t playerid = reason_player;
 		if(arg.oppo_selection)
-			playerid = 1 - reason_player;
+			playerid = nth_side(reason_player, arg.oppo_selection);
 		card_set ssets;
 		for(auto& pcard : targets->container) {
 			uint8_t npos = pcard->position_param & 0xff;
@@ -5325,8 +5329,8 @@ bool field::process(Processors::ChangePos& arg) {
 		return FALSE;
 	}
 	case 3: {
-		if(!arg.oppo_selection) {
-			arg.oppo_selection = true;
+		if(arg.oppo_selection + 1 < teams().count) {
+			++arg.oppo_selection;
 			arg.step = 0;
 		}
 		return FALSE;
@@ -5697,9 +5701,8 @@ bool field::process(Processors::ActivateEffect& arg) {
 		phandler->set_status(STATUS_CHAINING, TRUE);
 		peffect->dec_count(playerid);
 		emplace_process<Processors::AddChain>();
-		emplace_process<Processors::QuickEffect>(false, 1 - playerid);
-		infos.priorities[0] = 0;
-		infos.priorities[1] = 0;
+		emplace_process<Processors::QuickEffect>(false, responder_after(playerid));
+		clear_priorities();
 		return FALSE;
 	}
 	case 1: {
@@ -6194,7 +6197,7 @@ bool field::process(Processors::TossDice& arg) {
 		}
 		if(count2 > 0) {
 			message = pduel->new_message(MSG_TOSS_DICE);
-			message->write<uint8_t>(1 - playerid);
+			message->write<uint8_t>(opponent(playerid));
 			message->write<uint8_t>(count2);
 			for(int32_t i = 0; i < count2; ++i) {
 				const auto dice = pduel->get_next_integer(1, 6);
@@ -6221,7 +6224,7 @@ bool field::process(Processors::TossDice& arg) {
 		}
 		if(count2 > 0) {
 			auto mmessage = pduel->new_message(MSG_TOSS_DICE);
-			mmessage->write<uint8_t>(1 - playerid);
+			mmessage->write<uint8_t>(opponent(playerid));
 			mmessage->write<uint8_t>(count2);
 			for(int32_t i = 0; i < count2; ++i) {
 				mmessage->write<uint8_t>(core.dice_results[count1 + i]);

@@ -9,6 +9,7 @@ LOCAL_SRC_FILES := card.cpp \
 				duel.cpp \
 				effect.cpp \
 				field.cpp \
+				teams.cpp \
 				interpreter.cpp \
 				libcard.cpp \
 				libdebug.cpp \

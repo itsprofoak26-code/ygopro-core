@@ -11,6 +11,17 @@
 
 namespace scriptlib {
 
+uint8_t lua_get_player(lua_State* L, int idx) {
+	auto id = lua_get<uint8_t>(L, idx);
+	lua_get<duel*>(L)->game_field->to_team(id);
+	return id;
+}
+uint8_t lua_get_player(lua_State* L, int idx, uint8_t def) {
+	auto id = lua_get<uint8_t>(L, idx, def);
+	lua_get<duel*>(L)->game_field->to_team(id);
+	return id;
+}
+
 const char* get_lua_type_name(lua_State* L, int32_t index) {
 	switch(auto type = lua_type(L, index); type) {
 	case LUA_TFUNCTION:

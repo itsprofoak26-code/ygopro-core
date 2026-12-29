@@ -69,6 +69,7 @@ public:
 	void collect(bool full = false);
 
 	bool load_script(const char* buffer, int len = 0, const char* script_name = nullptr);
+	bool open_teams(const char* script, int len);
 	bool load_card_script(uint32_t code);
 	template<LuaParam type, typename T>
 	void add_param(T param, bool front = false) {

@@ -5,7 +5,7 @@ newoption {
 project "lua"
 	kind "StaticLib"
 	pic "On"
-	files { "src/*.c" }
+	files { "src/*.c", "lvm_teams.c" }
 	removefiles {
 					"src/lbitlib.c",
 					"src/lcorolib.c",
@@ -16,6 +16,7 @@ project "lua"
 					"src/ltests.c",
 					"src/lua.c",
 					"src/luac.c",
+					"src/lvm.c", -- replaced by lvm_teams.c
 					"src/lutf8lib.c",
 					"src/onelua.c"
 				}

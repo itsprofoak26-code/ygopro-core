@@ -288,6 +288,8 @@ int32_t effect::is_activateable(uint8_t playerid, const tevent& e, int32_t negle
 		if((get_owner_player() != playerid) && !is_flag(EFFECT_FLAG_BOTH_SIDE))
 			return FALSE;
 	}
+	field::focus_guard focus(*pduel->game_field);
+	pduel->game_field->set_focus(playerid, this, e);
 	pduel->game_field->save_lp_cost();
 	effect* oreason = pduel->game_field->core.reason_effect;
 	uint8_t op = pduel->game_field->core.reason_player;
@@ -306,7 +308,7 @@ int32_t effect::is_activateable(uint8_t playerid, const tevent& e, int32_t negle
 // check functions: value of EFFECT_CANNOT_ACTIVATE, target, cost of EFFECT_ACTIVATE_COST
 int32_t effect::is_action_check(uint8_t playerid) {
 	auto* game_field = pduel->game_field;
-	if(game_field->is_team_play() && playerid <= 1 && game_field->core.team_check_mask[playerid] == 0) {
+	if(game_field->is_team_play() && pduel->game_field->is_team(playerid) && game_field->core.team_check_mask[playerid] == 0) {
 		card* phandler = get_handler();
 		if(phandler && phandler->current.controler == playerid) {
 			// Team play: a Spell/Trap on the field can be used by any teammate who is not locked.
@@ -359,6 +361,7 @@ int32_t effect::is_activate_ready(effect* reason_effect, uint8_t playerid, const
 		pduel->lua->add_param<LuaParam::EFFECT>(e.reason_effect);
 		pduel->lua->add_param<LuaParam::INT>(e.reason);
 		pduel->lua->add_param<LuaParam::INT>(e.reason_player);
+		pduel->game_field->core.focus_kept = true;
 		if(!pduel->lua->check_condition(condition, 8)) {
 			return FALSE;
 		}
@@ -373,6 +376,7 @@ int32_t effect::is_activate_ready(effect* reason_effect, uint8_t playerid, const
 		pduel->lua->add_param<LuaParam::INT>(e.reason);
 		pduel->lua->add_param<LuaParam::INT>(e.reason_player);
 		pduel->lua->add_param<LuaParam::INT>(0);
+		pduel->game_field->core.focus_kept = true;
 		if(!pduel->lua->check_condition(cost, 9)) {
 			return FALSE;
 		}
@@ -387,6 +391,7 @@ int32_t effect::is_activate_ready(effect* reason_effect, uint8_t playerid, const
 		pduel->lua->add_param<LuaParam::INT>(e.reason);
 		pduel->lua->add_param<LuaParam::INT>(e.reason_player);
 		pduel->lua->add_param<LuaParam::INT>(0);
+		pduel->game_field->core.focus_kept = true;
 		if(!pduel->lua->check_condition(target, 9)) {
 			return FALSE;
 		}
@@ -405,6 +410,8 @@ int32_t effect::is_condition_check(uint8_t playerid, const tevent& e) {
 		return FALSE;
 	if(!condition)
 		return TRUE;
+	field::focus_guard focus(*pduel->game_field);
+	pduel->game_field->set_focus(playerid, this, e);
 	effect* oreason = pduel->game_field->core.reason_effect;
 	uint8_t op = pduel->game_field->core.reason_player;
 	pduel->game_field->core.reason_effect = this;
@@ -418,7 +425,8 @@ int32_t effect::is_condition_check(uint8_t playerid, const tevent& e) {
 	pduel->lua->add_param<LuaParam::EFFECT>(e.reason_effect );
 	pduel->lua->add_param<LuaParam::INT>(e.reason);
 	pduel->lua->add_param<LuaParam::INT>(e.reason_player);
-	if(!pduel->lua->check_condition(condition, 8)) {
+	pduel->game_field->core.focus_kept = true;
+		if(!pduel->lua->check_condition(condition, 8)) {
 		pduel->game_field->restore_lp_cost();
 		pduel->game_field->core.reason_effect = oreason;
 		pduel->game_field->core.reason_player = op;
@@ -430,6 +438,8 @@ int32_t effect::is_condition_check(uint8_t playerid, const tevent& e) {
 	return TRUE;
 }
 int32_t effect::is_activate_check(uint8_t playerid, const tevent& e, int32_t neglect_cond, int32_t neglect_cost, int32_t neglect_target) {
+	field::focus_guard focus(*pduel->game_field);
+	pduel->game_field->set_focus(playerid, this, e);
 	pduel->game_field->save_lp_cost();
 	effect* oreason = pduel->game_field->core.reason_effect;
 	uint8_t op = pduel->game_field->core.reason_player;
@@ -458,7 +468,7 @@ int32_t effect::is_target(card* pcard) {
 		if(is_flag(EFFECT_FLAG_SPSUM_PARAM))
 			return FALSE;
 		if(is_flag(EFFECT_FLAG_ABSOLUTE_TARGET)) {
-			if(pcard->current.controler == 0) {
+			if(pcard->current.controler == absolute_side()) {
 				if(!pcard->current.is_location(s_range))
 					return FALSE;
 			} else {
@@ -480,7 +490,7 @@ int32_t effect::is_target(card* pcard) {
 		return FALSE;
 	// Team play: an effect restricted to one duelist of a team only reaches that duelist's
 	// hand, Deck and Extra Deck
-	if(pcard->current.controler <= 1 && team_duelist[pcard->current.controler] != DUELIST_ANY
+	if(pduel->game_field->is_team(pcard->current.controler) && team_duelist[pcard->current.controler] != DUELIST_ANY
 	   && (pcard->current.location & (LOCATION_HAND | LOCATION_DECK | LOCATION_EXTRA))
 	   && pcard->duelist != team_duelist[pcard->current.controler])
 		return FALSE;
@@ -496,13 +506,16 @@ int32_t effect::is_fit_target_function(card* pcard) {
 	}
 	return TRUE;
 }
+uint8_t effect::absolute_side() const {
+	return absolute_team == 0xff ? pduel->game_field->team_id(0) : absolute_team;
+}
 int32_t effect::is_target_player(uint8_t playerid) {
 	if(!is_flag(EFFECT_FLAG_PLAYER_TARGET))
 		return FALSE;
 	// Team play: an effect restricted to one duelist of a team only applies when that duelist acts.
 	// When the acting duelist is unknown (e.g. "could this player draw?" checks) it does not block;
 	// the action itself (e.g. the draw) is checked again with the duelist known.
-	if(playerid <= 1 && team_duelist[playerid] != DUELIST_ANY
+	if(pduel->game_field->is_team(playerid) && team_duelist[playerid] != DUELIST_ANY
 	   && pduel->game_field->core.team_check_duelist[playerid] != team_duelist[playerid]
 	   && !((pduel->game_field->core.team_check_mask[playerid] >> team_duelist[playerid]) & 1))
 		return FALSE;
@@ -510,9 +523,9 @@ int32_t effect::is_target_player(uint8_t playerid) {
 		return FALSE;
 	uint8_t self = get_handler_player();
 	if(is_flag(EFFECT_FLAG_ABSOLUTE_TARGET)) {
-		if(s_range && playerid == 0)
+		if(s_range && playerid == absolute_side())
 			return TRUE;
-		if(o_range && playerid == 1)
+		if(o_range && playerid != absolute_side())
 			return TRUE;
 	} else {
 		if(s_range && self == playerid)

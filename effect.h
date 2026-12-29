@@ -30,7 +30,7 @@ public:
 	uint8_t effect_owner{ PLAYER_NONE };
 	// Team play: for effects registered by a chain link (Duel.RegisterEffect), the duelist of each
 	// team the effect applies to (DUELIST_ANY: the whole team). E.g. Droll & Lock Bird's lock.
-	uint8_t team_duelist[2]{ DUELIST_ANY, DUELIST_ANY };
+	uint8_t team_duelist[TEAM_SLOTS]{ DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY };
 	// Team play: a restriction its user put on themselves ("you cannot Special Summon..."): bit mask
 	// of the duelists of the team (effect_owner) it binds. 0: not such a restriction.
 	uint8_t team_lock{ 0 };
@@ -59,6 +59,10 @@ public:
 	int32_t cost{};
 	int32_t target{};
 	int32_t value{};
+	uint8_t absolute_team{ 0xff }; // three or four teams: whose side SetAbsoluteRange means (0xff: the first)
+	bool global_watcher{ false }; // registered by a script for the whole duel, not for a team
+	uint8_t focus_team{ PLAYER_NONE }; // three or four teams: the only opposing team this reaches (PLAYER_NONE: all)
+	uint64_t zone_value{}; // three or four teams: EFFECT_DISABLE_FIELD needs 16 bits per team
 	int32_t operation{};
 	uint64_t category{};
 	card* owner{ nullptr };
@@ -86,6 +90,7 @@ public:
 	int32_t is_target(card* pcard);
 	int32_t is_fit_target_function(card* pcard);
 	int32_t is_target_player(uint8_t playerid);
+	uint8_t absolute_side() const;
 	int32_t is_player_effect_target(card* pcard);
 	int32_t is_immuned(card* pcard);
 	int32_t is_chainable(uint8_t tp);
