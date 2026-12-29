@@ -1796,7 +1796,7 @@ void field::add_effect(effect* peffect, uint8_t owner_player) {
 		team_announce_lock(peffect, true);
 		if(peffect->is_flag(EFFECT_FLAG_PLAYER_TARGET) && peffect->is_flag(EFFECT_FLAG_CLIENT_HINT)) {
 			for(const uint8_t team : teams()) {
-				if(!(team == owner_player ? peffect->s_range : peffect->o_range))
+				if(!(team == owner_player ? peffect->s_range : peffect->o_range) || peffect->misses_team(team))
 					continue;
 				auto message = pduel->new_message(MSG_PLAYER_HINT);
 				message->write<uint8_t>(team);
@@ -1849,7 +1849,7 @@ void field::remove_effect(effect* peffect) {
 		team_announce_lock(peffect, false);
 		if(peffect->is_flag(EFFECT_FLAG_PLAYER_TARGET) && peffect->is_flag(EFFECT_FLAG_CLIENT_HINT)) {
 			for(const uint8_t team : teams()) {
-				if(!(team == peffect->effect_owner ? peffect->s_range : peffect->o_range))
+				if(!(team == peffect->effect_owner ? peffect->s_range : peffect->o_range) || peffect->misses_team(team))
 					continue;
 				auto message = pduel->new_message(MSG_PLAYER_HINT);
 				message->write<uint8_t>(team);

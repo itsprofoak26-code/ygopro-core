@@ -247,7 +247,52 @@ local function adapt_comparison(name1,args1,op,name2,args2)
 	return (first and opposing(name1,args1) or "Duel."..name1..args1)..op..(second and opposing(name2,args2) or "Duel."..name2..args2)
 end
 -- Card scripts that name both players as 0 and 1 are adapted while they load (interpreter::load_script)
-function Duel.AdaptScript(text)
+-- Evenly Matched: every opposing team with more cards than you banishes its own surplus. The number
+-- depends on the team, so it cannot be worked out for all of them together.
+local OWN_SCRIPTS={
+	["c15693423.lua"]=[[
+local function surplus(tp,team,extra)
+	if Duel.IsPlayerAffectedByEffect(team,30459350) then return 0 end
+	return Duel.GetFieldGroupCount(team,LOCATION_ONFIELD,0)-Duel.GetFieldGroupCount(tp,LOCATION_ONFIELD,0)-extra
+end
+function s.target(e,tp,eg,ep,ev,re,r,rp,chk)
+	if chk~=0 then return end
+	local extra=e:GetHandler():IsLocation(LOCATION_HAND) and 1 or 0
+	for _,team in ipairs{Duel.GetOpposingTeams(tp)} do
+		if surplus(tp,team,extra)>0 and Duel.GetFieldGroup(team,LOCATION_ONFIELD,0):IsExists(Card.IsAbleToRemove,1,nil,team,POS_FACEDOWN,REASON_RULE) then return true end
+	end
+	return false
+end
+function s.activate(e,tp,eg,ep,ev,re,r,rp)
+	for _,team in ipairs{Duel.GetOpposingTeams(tp)} do
+		local ct=surplus(tp,team,0)
+		if ct>0 then
+			Duel.Hint(HINT_SELECTMSG,team,HINTMSG_REMOVE)
+			local sg=Duel.GetFieldGroup(team,LOCATION_ONFIELD,0):FilterSelect(team,Card.IsAbleToRemove,ct,ct,nil,team,POS_FACEDOWN,REASON_RULE)
+			Duel.Remove(sg,POS_FACEDOWN,REASON_RULE,PLAYER_NONE,team)
+		end
+	end
+end
+function s.handcon(e)
+	local tp=e:GetHandlerPlayer()
+	if Duel.GetFieldGroupCount(tp,LOCATION_ONFIELD,0)>0 then return false end
+	for _,team in ipairs{Duel.GetOpposingTeams(tp)} do
+		if Duel.GetFieldGroupCount(team,LOCATION_ONFIELD,0)>1 then return true end
+	end
+	return false
+end
+local initial_effect=s.initial_effect
+function s.initial_effect(c)
+	-- Asked for each opposing team, so that only those that qualify now are affected
+	local new_target=s.target
+	initial_effect(c)
+	local e=c:GetActivateEffect()
+	local phase=e:GetCondition()
+	e:SetCondition(function(e,tp,...) return phase(e,tp,...) and new_target(e,tp,nil,0,0,nil,0,0,0) end)
+end
+]],
+}
+function Duel.AdaptScript(text,name)
 	local count=#Duel.GetTeams()
 	-- "i" is usually a plain counter; here it is a player
 	text=text:gsub("for i=0,1 do(%s+if [%w_]+:IsExists%(Card%.IsControler,1,nil,i%))","for _,i in ipairs(Duel.GetTeams()) do%1")
@@ -279,6 +324,8 @@ function Duel.AdaptScript(text)
 	text=table.concat(lines,"\n")
 	-- utility.lua: reading the bit of "1 - tp" gives whether any opposing team's bit is set
 	if text:find("function bit%.extract") then text=text.."\nDuel.AdaptBits()" end
+	local own=OWN_SCRIPTS[(name or ""):match("[^/\\]*$")]
+	if own then text=text.."\n"..own end
 	return text
 end
 function Duel.AdaptBits()

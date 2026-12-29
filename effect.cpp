@@ -347,55 +347,96 @@ int32_t effect::is_action_check(uint8_t playerid) {
 	}
 	return TRUE;
 }
+// Three or four teams: is this team spared by a lingering effect that only reaches some opposing teams?
+// What says "neither player" (the same range for both sides) always reaches everyone.
+bool effect::misses_team(uint8_t team) {
+	const auto* game_field = pduel->game_field;
+	return focus_teams && s_range != o_range && game_field->is_team(team) && team != get_handler_player()
+		&& !((focus_teams >> game_field->team_index(team)) & 1);
+}
+uint8_t effect::qualifying_opponents(uint8_t playerid, const tevent& e) {
+	auto& game_field = *pduel->game_field;
+	if(!game_field.is_multi() || !game_field.is_team(playerid) || (type & EFFECT_TYPE_CONTINUOUS))
+		return 0;
+	game_field.core.focus_found = 0;
+	// With the cost, exactly as when it was offered: many scripts have it leave a note (a label) for the target
+	return is_activate_check(playerid, e, FALSE, FALSE, FALSE) || is_activate_check(playerid, e, FALSE, TRUE, TRUE) ? game_field.core.focus_found : 0;
+}
 // check functions: condition, cost(chk=0), target(chk=0)
 int32_t effect::is_activate_ready(effect* reason_effect, uint8_t playerid, const tevent& e, int32_t neglect_cond, int32_t neglect_cost, int32_t neglect_target) {
 	if(!is_in_range_of_symbolic_mzone(reason_effect->get_handler())) {
 		return FALSE;
 	}
+	auto check = [&](int32_t function, bool with_chk) {
+		pduel->lua->add_param<LuaParam::EFFECT>(reason_effect);
+		pduel->lua->add_param<LuaParam::INT>(playerid);
+		pduel->lua->add_param<LuaParam::GROUP>(e.event_cards);
+		pduel->lua->add_param<LuaParam::INT>(e.event_player);
+		pduel->lua->add_param<LuaParam::INT>(e.event_value);
+		pduel->lua->add_param<LuaParam::EFFECT>(e.reason_effect);
+		pduel->lua->add_param<LuaParam::INT>(e.reason);
+		pduel->lua->add_param<LuaParam::INT>(e.reason_player);
+		if(with_chk)
+			pduel->lua->add_param<LuaParam::INT>(0);
+		pduel->game_field->core.focus_kept = true;
+		return pduel->lua->check_condition(function, with_chk ? 9 : 8) != 0;
+	};
+	// Three or four teams: each opposing team meets the condition or not. It is enough if one does, and
+	// then the effect is only about the teams that do.
+	auto& game_field = *pduel->game_field;
+	auto& core = game_field.core;
+	field::focus_guard guard(game_field);
+	const bool each_team = game_field.is_multi() && core.focus_player != playerid && game_field.is_team(playerid) && !(type & EFFECT_TYPE_CONTINUOUS);
+	uint8_t everyone = 0, found = 0;
+	const bool with_cost = !neglect_cost && cost && !(type & EFFECT_TYPE_CONTINUOUS);
+	auto check_each = [&](int32_t function, bool with_chk, uint8_t among) {
+		uint8_t passed = 0;
+		core.focus_player = playerid;
+		for(uint8_t bit = 1; bit < (1u << MAX_TEAMS); bit <<= 1) {
+			if(!(among & bit))
+				continue;
+			core.focus_teams = bit;
+			// The target check may have used up what the cost check noted for it
+			if(with_chk && with_cost && !check(cost, true))
+				continue;
+			if(check(function, with_chk))
+				passed |= bit;
+		}
+		return passed;
+	};
+	auto look_at = [&](uint8_t teams) {
+		found = teams;
+		core.focus_player = teams == everyone ? PLAYER_NONE : playerid;
+		core.focus_teams = teams == everyone ? 0 : teams;
+	};
+	if(each_team) {
+		for(const uint8_t team : game_field.opposing(playerid, true))
+			everyone |= static_cast<uint8_t>(1u << game_field.team_index(team));
+		look_at(everyone);
+	}
 	if(!neglect_cond && condition) {
-		pduel->lua->add_param<LuaParam::EFFECT>(reason_effect);
-		pduel->lua->add_param<LuaParam::INT>(playerid);
-		pduel->lua->add_param<LuaParam::GROUP>(e.event_cards);
-		pduel->lua->add_param<LuaParam::INT>(e.event_player);
-		pduel->lua->add_param<LuaParam::INT>(e.event_value);
-		pduel->lua->add_param<LuaParam::EFFECT>(e.reason_effect);
-		pduel->lua->add_param<LuaParam::INT>(e.reason);
-		pduel->lua->add_param<LuaParam::INT>(e.reason_player);
-		pduel->game_field->core.focus_kept = true;
-		if(!pduel->lua->check_condition(condition, 8)) {
+		if(each_team) {
+			const auto passed = check_each(condition, false, everyone);
+			if(!passed)
+				return FALSE;
+			look_at(passed);
+			check(condition, false); // what a condition remembers (labels) is about all of them
+		} else if(!check(condition, false))
 			return FALSE;
-		}
 	}
-	if(!neglect_cost && cost && !(type & EFFECT_TYPE_CONTINUOUS)) {
-		pduel->lua->add_param<LuaParam::EFFECT>(reason_effect);
-		pduel->lua->add_param<LuaParam::INT>(playerid);
-		pduel->lua->add_param<LuaParam::GROUP>(e.event_cards);
-		pduel->lua->add_param<LuaParam::INT>(e.event_player);
-		pduel->lua->add_param<LuaParam::INT>(e.event_value);
-		pduel->lua->add_param<LuaParam::EFFECT>(e.reason_effect);
-		pduel->lua->add_param<LuaParam::INT>(e.reason);
-		pduel->lua->add_param<LuaParam::INT>(e.reason_player);
-		pduel->lua->add_param<LuaParam::INT>(0);
-		pduel->game_field->core.focus_kept = true;
-		if(!pduel->lua->check_condition(cost, 9)) {
+	if(with_cost && !check(cost, true))
+		return FALSE;
+	if(!neglect_target && target && !check(target, true)) {
+		// Not possible with these teams together: perhaps with some of them
+		if(!each_team || !(found & (found - 1)))
 			return FALSE;
-		}
-	}
-	if(!neglect_target && target) {
-		pduel->lua->add_param<LuaParam::EFFECT>(reason_effect);
-		pduel->lua->add_param<LuaParam::INT>(playerid);
-		pduel->lua->add_param<LuaParam::GROUP>(e.event_cards);
-		pduel->lua->add_param<LuaParam::INT>(e.event_player);
-		pduel->lua->add_param<LuaParam::INT>(e.event_value);
-		pduel->lua->add_param<LuaParam::EFFECT>(e.reason_effect);
-		pduel->lua->add_param<LuaParam::INT>(e.reason);
-		pduel->lua->add_param<LuaParam::INT>(e.reason_player);
-		pduel->lua->add_param<LuaParam::INT>(0);
-		pduel->game_field->core.focus_kept = true;
-		if(!pduel->lua->check_condition(target, 9)) {
+		const auto passed = check_each(target, true, found);
+		if(!passed)
 			return FALSE;
-		}
+		look_at(passed);
 	}
+	if(each_team)
+		core.focus_found = found == everyone ? 0 : found;
 	return TRUE;
 }
 int32_t effect::is_activate_ready(uint8_t playerid, const tevent& e, int32_t neglect_cond, int32_t neglect_cost, int32_t neglect_target) {
@@ -417,25 +458,11 @@ int32_t effect::is_condition_check(uint8_t playerid, const tevent& e) {
 	pduel->game_field->core.reason_effect = this;
 	pduel->game_field->core.reason_player = playerid;
 	pduel->game_field->save_lp_cost();
-	pduel->lua->add_param<LuaParam::EFFECT>(this);
-	pduel->lua->add_param<LuaParam::INT>(playerid);
-	pduel->lua->add_param<LuaParam::GROUP>(e.event_cards );
-	pduel->lua->add_param<LuaParam::INT>(e.event_player);
-	pduel->lua->add_param<LuaParam::INT>(e.event_value);
-	pduel->lua->add_param<LuaParam::EFFECT>(e.reason_effect );
-	pduel->lua->add_param<LuaParam::INT>(e.reason);
-	pduel->lua->add_param<LuaParam::INT>(e.reason_player);
-	pduel->game_field->core.focus_kept = true;
-		if(!pduel->lua->check_condition(condition, 8)) {
-		pduel->game_field->restore_lp_cost();
-		pduel->game_field->core.reason_effect = oreason;
-		pduel->game_field->core.reason_player = op;
-		return FALSE;
-	}
+	const int32_t result = is_activate_ready(playerid, e, FALSE, TRUE, TRUE);
 	pduel->game_field->restore_lp_cost();
 	pduel->game_field->core.reason_effect = oreason;
 	pduel->game_field->core.reason_player = op;
-	return TRUE;
+	return result;
 }
 int32_t effect::is_activate_check(uint8_t playerid, const tevent& e, int32_t neglect_cond, int32_t neglect_cost, int32_t neglect_target) {
 	field::focus_guard focus(*pduel->game_field);
@@ -485,6 +512,8 @@ int32_t effect::is_target(card* pcard) {
 			}
 		}
 	}
+	if(misses_team(pcard->current.controler))
+		return FALSE;
 	// Team play: a self-restriction only binds the cards of the duelists under it, wherever they are
 	if(team_lock && pcard->current.controler == effect_owner && !((team_lock >> pcard->duelist) & 1))
 		return FALSE;
@@ -510,7 +539,7 @@ uint8_t effect::absolute_side() const {
 	return absolute_team == 0xff ? pduel->game_field->team_id(0) : absolute_team;
 }
 int32_t effect::is_target_player(uint8_t playerid) {
-	if(!is_flag(EFFECT_FLAG_PLAYER_TARGET))
+	if(!is_flag(EFFECT_FLAG_PLAYER_TARGET) || misses_team(playerid))
 		return FALSE;
 	// Team play: an effect restricted to one duelist of a team only applies when that duelist acts.
 	// When the acting duelist is unknown (e.g. "could this player draw?" checks) it does not block;

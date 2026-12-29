@@ -145,6 +145,9 @@ LUA_STATIC_FUNCTION(RegisterEffect) {
 				peffect->team_duelist[team] = game_field->team_scope(team);
 		}
 	}
+	// Three or four teams: what an effect leaves behind also only reaches the teams it is about
+	if(auto& core = pduel->game_field->core; pduel->game_field->is_multi() && core.focus_player == playerid && !peffect->global_watcher)
+		peffect->focus_teams = core.focus_teams;
 	pduel->game_field->add_effect(peffect, playerid);
 	return 0;
 }
@@ -2344,7 +2347,7 @@ LUA_STATIC_FUNCTION(AdjustInstantly) {
  */
 LUA_STATIC_FUNCTION(GetFieldGroup) {
 	check_param_count(L, 3);
-	auto playerid = lua_get_player(L, 1);
+	auto playerid = lua_get<uint8_t>(L, 1); // "1 - tp": every opposing team, see side_list
 	auto location1 = lua_get<uint16_t>(L, 2);
 	auto location2 = lua_get<uint16_t>(L, 3);
 	auto pgroup = pduel->new_group();
@@ -2359,7 +2362,7 @@ LUA_STATIC_FUNCTION(GetFieldGroup) {
  */
 LUA_STATIC_FUNCTION(GetFieldGroupCount) {
 	check_param_count(L, 3);
-	auto playerid = lua_get_player(L, 1);
+	auto playerid = lua_get<uint8_t>(L, 1); // "1 - tp": every opposing team, see side_list
 	auto location1 = lua_get<uint16_t>(L, 2);
 	auto location2 = lua_get<uint16_t>(L, 3);
 	uint32_t count = pduel->game_field->filter_field_card(playerid, location1, location2, nullptr);

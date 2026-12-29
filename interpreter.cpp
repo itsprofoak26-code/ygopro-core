@@ -231,7 +231,8 @@ bool interpreter::load_script(const char* buffer, int len, const char* script_na
 		if(lua_istable(current_state, -1) && lua_getfield(current_state, -1, "AdaptScript") == LUA_TFUNCTION) {
 			lua_pushlstring(current_state, buffer, len);
 			size_t size = 0;
-			if(lua_pcall(current_state, 1, 1, 0) == LUA_OK) {
+			lua_pushstring(current_state, script_name);
+			if(lua_pcall(current_state, 2, 1, 0) == LUA_OK) {
 				if(const char* text = lua_tolstring(current_state, -1, &size)) {
 					adapted.assign(text, size);
 					buffer = adapted.data();

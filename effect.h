@@ -61,7 +61,7 @@ public:
 	int32_t value{};
 	uint8_t absolute_team{ 0xff }; // three or four teams: whose side SetAbsoluteRange means (0xff: the first)
 	bool global_watcher{ false }; // registered by a script for the whole duel, not for a team
-	uint8_t focus_team{ PLAYER_NONE }; // three or four teams: the only opposing team this reaches (PLAYER_NONE: all)
+	uint8_t focus_teams{ 0 }; // three or four teams: the only opposing teams this reaches, by turn order bit (0: all)
 	uint64_t zone_value{}; // three or four teams: EFFECT_DISABLE_FIELD needs 16 bits per team
 	int32_t operation{};
 	uint64_t category{};
@@ -83,6 +83,9 @@ public:
 	}
 	int32_t is_activateable(uint8_t playerid, const tevent& e, int32_t neglect_cond = FALSE, int32_t neglect_cost = FALSE, int32_t neglect_target = FALSE, int32_t neglect_loc = FALSE, int32_t neglect_faceup = FALSE);
 	int32_t is_action_check(uint8_t playerid);
+	// Three or four teams: the opposing teams that meet the conditions of this effect (0: all, or it does not matter)
+	uint8_t qualifying_opponents(uint8_t playerid, const tevent& e);
+	bool misses_team(uint8_t team);
 	int32_t is_activate_ready(effect* reason_effect, uint8_t playerid, const tevent& e, int32_t neglect_cond = FALSE, int32_t neglect_cost = FALSE, int32_t neglect_target = FALSE);
 	int32_t is_activate_ready(uint8_t playerid, const tevent& e, int32_t neglect_cond = FALSE, int32_t neglect_cost = FALSE, int32_t neglect_target = FALSE);
 	int32_t is_condition_check(uint8_t playerid, const tevent& e);

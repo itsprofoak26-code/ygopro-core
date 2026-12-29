@@ -49,7 +49,7 @@ bool field::process(Processors::ExecuteCost& arg) {
 	core.reason_effect = triggering_effect;
 	core.reason_player = triggering_player;
 	focus_guard guard(*this);
-	set_focus(triggering_player, triggering_effect, core.solving_event.front());
+	set_focus(triggering_player, triggering_effect, core.solving_event.front(), true);
 	uint32_t count = static_cast<uint32_t>(pduel->lua->params.size());
 	lua_Integer yield_value = 0;
 	int32_t result = pduel->lua->call_coroutine(triggering_effect->cost, count, &yield_value, step);
@@ -99,7 +99,7 @@ bool field::process(Processors::ExecuteOperation& arg) {
 	core.reason_effect = triggering_effect;
 	core.reason_player = triggering_player;
 	focus_guard guard(*this);
-	set_focus(triggering_player, triggering_effect, core.solving_event.front());
+	set_focus(triggering_player, triggering_effect, core.solving_event.front(), true);
 	uint32_t count = static_cast<uint32_t>(pduel->lua->params.size());
 	lua_Integer yield_value = 0;
 	int32_t result = pduel->lua->call_coroutine(triggering_effect->operation, count, &yield_value, step);
@@ -154,7 +154,7 @@ bool field::process(Processors::ExecuteTarget& arg) {
 	core.reason_effect = triggering_effect;
 	core.reason_player = triggering_player;
 	focus_guard guard(*this);
-	set_focus(triggering_player, triggering_effect, core.solving_event.front());
+	set_focus(triggering_player, triggering_effect, core.solving_event.front(), true);
 	uint32_t count = static_cast<uint32_t>(pduel->lua->params.size());
 	lua_Integer yield_value = 0;
 	int32_t result = pduel->lua->call_coroutine(triggering_effect->target, count, &yield_value, step);
@@ -3630,6 +3630,8 @@ bool field::process(Processors::AddChain& arg) {
 		auto& clit = core.new_chains.front();
 		effect* peffect = clit.triggering_effect;
 		arg.is_activated_effect = false;
+		// While the card is still where it is activated from
+		clit.opponents = peffect->qualifying_opponents(clit.triggering_player, clit.evt);
 		// if it's an activate effect, go to subroutine checking for effects allowing the card
 		// to be activated even when it shouldn't normally (the turn it was set, from the hand, etc)
 		if((peffect->type & EFFECT_TYPE_ACTIVATE) != 0)
@@ -3800,6 +3802,7 @@ bool field::process(Processors::AddChain& arg) {
 		message->write<uint64_t>(returns.at<int32_t>(0) >= (int32_t)core.select_options.size() ? core.select_options[returns.at<int32_t>(0)] : 65);
 		clit.triggering_effect = peffect;
 		clit.evt = ch->evt;
+		clit.opponents = peffect->qualifying_opponents(static_cast<uint8_t>(playerid), clit.evt);
 		phandler->create_relation(clit);
 		peffect->dec_count(playerid);
 		if(!(peffect->type & EFFECT_TYPE_ACTIVATE)) {
@@ -3846,7 +3849,7 @@ bool field::process(Processors::AddChain& arg) {
 			auto& clit = core.current_chain.back();
 			const uint8_t tp = clit.triggering_player;
 			focus_guard guard(*this);
-			set_focus(tp, clit.triggering_effect, clit.evt);
+			set_focus(tp, clit.triggering_effect, clit.evt, true);
 			const uint8_t team = arg.team_choice_stage == 0 ? tp : teams_from(tp).ids[arg.team_choice_stage];
 			if(is_team(tp) && (team == tp || opposing(tp).has(team)) && clit.team_choice[team] == DUELIST_ANY && team_choice_needed(clit, team))
 				emplace_process<Processors::TeamChooseDuelist>(team);

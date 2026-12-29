@@ -69,6 +69,7 @@ struct chain {
 	uint8_t triggering_duelist{ 0 }; // team play: duelist of the card when the effect was activated
 	uint8_t team_choice[TEAM_SLOTS]{ DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY, DUELIST_ANY }; // team play: duelist chosen for each team
 	uint8_t team_user{ DUELIST_ANY }; // team play: duelist of the triggering team who used the card
+	uint8_t opponents{ 0 }; // three or four teams: opposing teams that met the condition (turn order bits, 0: all)
 	uint8_t team_helpers{ 0 }; // team play: bit mask of teammates whose own cards helped pay for it
 	uint32_t triggering_sequence;
 	uint32_t triggering_status{};
@@ -402,9 +403,10 @@ struct processor {
 	uint64_t place_blocked{ 0 };            // zone choice over every team, 16 bits per team from the chooser
 	uint64_t operation_result{ 0 };         // what the last operation function returned, not cut to 32 bits
 	uint8_t last_tributed_team{ PLAYER_NONE }; // whose monster was last tributed by an opposing team
-	uint8_t focus_player{ PLAYER_NONE };    // reactive effect: for this team...
+	uint8_t focus_player{ PLAYER_NONE };    // reactive effect, or one whose condition not everyone meets: for this team...
 	bool focus_kept{ false };               // the next script function called is the effect's own
-	uint8_t focus_team{ PLAYER_NONE };      // ...only this opposing team is affected
+	uint8_t focus_teams{ 0 };               // ...only these opposing teams are affected (turn order bits, 0: all)
+	uint8_t focus_found{ 0 };               // the last activation check: opposing teams that meet the condition
 	action_counter_t summon_counter;
 	action_counter_t normalsummon_counter;
 	action_counter_t spsummon_counter;
@@ -552,12 +554,12 @@ public:
 	bool check_eliminations();                   // true: the duel is over
 	void eliminate_team(uint8_t team);
 	void link_shared_zones();
-	void set_focus(uint8_t playerid, const effect* peffect, const tevent& e);
+	void set_focus(uint8_t playerid, const effect* peffect, const tevent& e, bool resolving = false);
 	struct focus_guard {
 		field& f;
-		uint8_t player, team;
-		explicit focus_guard(field& f_) : f(f_), player(f_.core.focus_player), team(f_.core.focus_team) {}
-		~focus_guard() { f.core.focus_player = player; f.core.focus_team = team; }
+		uint8_t player, teams;
+		explicit focus_guard(field& f_) : f(f_), player(f_.core.focus_player), teams(f_.core.focus_teams) {}
+		~focus_guard() { f.core.focus_player = player; f.core.focus_teams = teams; }
 	};
 	// Team play: number of duelists in each team (from the cards added; 0 = an empty practice team)
 	uint8_t team_size[TEAM_SLOTS]{};

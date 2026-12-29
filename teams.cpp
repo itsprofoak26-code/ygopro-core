@@ -46,13 +46,9 @@ field::team_list field::teams_from(uint8_t team) const {
 }
 field::team_list field::opposing(uint8_t team, bool everyone) const {
 	team_list list;
-	if(!everyone && is_multi() && core.focus_player == team && is_team(core.focus_team)) {
-		if(!core.team_out[core.focus_team])
-			list.push(core.focus_team);
-		return list;
-	}
+	const uint8_t only = !everyone && is_multi() && core.focus_player == team ? core.focus_teams : 0;
 	for(const uint8_t other : teams_from(team)) {
-		if(other != team)
+		if(other != team && (!only || (only >> team_index(other)) & 1))
 			list.push(other);
 	}
 	return list;
@@ -159,19 +155,28 @@ std::vector<field::side> field::side_list(uint8_t self, uint32_t location1, uint
 	}
 	return sides;
 }
-// An effect that answers something an opposing team did only affects that team
-void field::set_focus(uint8_t playerid, const effect* peffect, const tevent& e) {
+// An effect that answers something an opposing team did only affects that team. Any other effect being
+// activated or resolved (`resolving`) only affects the teams that met its condition when it was activated.
+void field::set_focus(uint8_t playerid, const effect* peffect, const tevent& e, bool resolving) {
 	core.focus_player = PLAYER_NONE;
-	core.focus_team = PLAYER_NONE;
+	core.focus_teams = 0;
 	if(!is_multi() || !is_team(playerid) || (peffect->type & EFFECT_TYPE_CONTINUOUS))
 		return;
+	if(resolving && !core.current_chain.empty()) {
+		const auto& ch = core.current_chain.back();
+		if(ch.opponents && ch.triggering_effect == peffect && ch.triggering_player == playerid) {
+			core.focus_player = playerid;
+			core.focus_teams = ch.opponents;
+			return;
+		}
+	}
 	const auto code = e.event_code;
 	if(code == 0 || code == EVENT_FREE_CHAIN || code == EVENT_ADJUST || (code & 0xfffff000u) == EVENT_PHASE || (code & 0xfffff000u) == EVENT_PHASE_START)
 		return;
 	for(const uint8_t team : { e.reason_player, e.event_player }) {
 		if(is_team(team) && team != playerid) {
 			core.focus_player = playerid;
-			core.focus_team = team;
+			core.focus_teams = static_cast<uint8_t>(1u << team_index(team));
 			return;
 		}
 	}
