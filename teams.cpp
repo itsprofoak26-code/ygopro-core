@@ -431,7 +431,9 @@ bool field::check_eliminations() {
 	uint8_t reason = 0, remaining = PLAYER_NONE, count = 0;
 	for(const uint8_t team : teams()) {
 		if(!core.team_leaving[team]) {
-			if(player[team].lp <= 0 && !team_cannot_lose(team, EFFECT_CANNOT_LOSE_LP))
+			if(core.team_surrendered[team])
+				core.team_leaving[team] = 4;
+			else if(player[team].lp <= 0 && !team_cannot_lose(team, EFFECT_CANNOT_LOSE_LP))
 				core.team_leaving[team] = 1;
 			else if(core.overdraw[team] && !team_cannot_lose(team, EFFECT_CANNOT_LOSE_DECK))
 				core.team_leaving[team] = 2;

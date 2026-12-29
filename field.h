@@ -390,6 +390,7 @@ struct processor {
 	uint8_t attacked_this_turn{ 0 };        // teams attacked this turn (bit = team index)
 	uint8_t battle_tokens[TEAM_SLOTS]{};    // battle token: bit = index of each team whose attack gave it
 	bool team_out[TEAM_SLOTS]{};            // eliminated
+	bool team_surrendered[TEAM_SLOTS]{};    // gave up: loses at the next check, whatever its LP
 	uint8_t team_leaving[TEAM_SLOTS]{};     // has lost (1 LP, 2 no card to draw, 3 card effect), cards still to be removed
 	uint8_t place_other{ PLAYER_NONE };     // zone choice: whose zones the upper half of the mask is
 	bool place_all{ false };                // zone choice: use place_blocked

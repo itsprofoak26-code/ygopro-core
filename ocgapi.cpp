@@ -154,6 +154,13 @@ void* OCG_DuelGetMessage(OCG_Duel ocg_duel, uint32_t* length) {
 	return pduel->buff.data();
 }
 
+// Three or four teams: a team gives up. It is taken out at the next check for losing teams.
+void OCG_DuelSurrenderTeam(OCG_Duel ocg_duel, uint8_t team) {
+	auto& game_field = *static_cast<duel*>(ocg_duel)->game_field;
+	team = static_cast<uint8_t>(host_team(game_field, team));
+	if(game_field.is_multi() && game_field.is_team(team))
+		game_field.core.team_surrendered[team] = true;
+}
 void OCG_DuelSetTeamActor(OCG_Duel ocg_duel, uint8_t team, uint8_t duelist) {
 	auto* pduel = static_cast<duel*>(ocg_duel);
 	team = static_cast<uint8_t>(host_team(*pduel->game_field, team));
