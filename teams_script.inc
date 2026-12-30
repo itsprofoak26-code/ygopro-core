@@ -246,6 +246,30 @@ local function adapt_comparison(name1,args1,op,name2,args2)
 	local function opposing(name,args) return 'Duel.OpposingCount("'..how..'","'..name..'",'..args:sub(2) end
 	return (first and opposing(name1,args1) or "Duel."..name1..args1)..op..(second and opposing(name2,args2) or "Duel."..name2..args2)
 end
+)lua" R"lua(
+-- Many cards note what happened this turn for player 0 and for player 1 separately. who(card) gives the
+-- team a card counts for, or nil.
+function Duel.TeamsOf(g,who)
+	local teams,seen={},{}
+	for tc in g:Iter() do
+		local team=who(tc)
+		if team then seen[team]=true end
+	end
+	for _,team in ipairs(Duel.GetTeams()) do
+		if seen[team] then teams[#teams+1]=team end
+	end
+	return teams
+end
+function Duel.TeamBits(g,who)
+	local bits=0
+	for _,team in ipairs(Duel.TeamsOf(g,who)) do bits=bits|(1<<team) end
+	return bits
+end
+function Duel.FlagTeams(code,g,who)
+	for _,team in ipairs(Duel.TeamsOf(g,who)) do
+		Duel.RegisterFlagEffect(team,code,RESET_PHASE|PHASE_END,0,1)
+	end
+end
 -- Card scripts that name both players as 0 and 1 are adapted while they load (interpreter::load_script)
 -- Cards whose numbers depend on the team, so they cannot be worked out for all of them together.
 -- Evenly Matched: every opposing team with more cards than you banishes its own surplus.
@@ -325,7 +349,360 @@ function s.initial_effect(c)
 	e:SetCondition(function(e,tp,...) return phase(e,tp,...) and new_target(e,tp,nil,0,0,nil,0,0,0) end)
 end
 ]],
+)lua" R"lua(
+	-- These cards note things for player 0 and player 1, or ask about them, by number
+	["c94145021.lua"]=[[
+function s.regcon(e,tp,eg)
+	if Duel.IsPhase(PHASE_DRAW) or Duel.IsPhase(PHASE_DAMAGE) then return false end
+	local bits=Duel.TeamBits(eg,function(tc) return tc:IsPreviousLocation(LOCATION_DECK) and tc:GetControler() end)
+	e:SetLabel(bits)
+	return bits~=0
+end
+function s.condition(e,tp,eg,ep,ev)
+	return bit.extract(ev,1-tp)~=0
+end
+]],
+	["c33327029.lua"]=[[
+function s.regcon(e,tp,eg)
+	local bits=Duel.TeamBits(eg,function(tc)
+		return tc:IsReason(REASON_BATTLE|REASON_EFFECT) and tc:IsPreviousLocation(LOCATION_ONFIELD) and tc:GetPreviousControler()
+	end)
+	e:SetLabel(bits)
+	return bits~=0
+end
+function s.condition(e,tp,eg,ep,ev)
+	return bit.extract(ev,tp)~=0
+end
+]],
+	["c93671934.lua"]=[[
+function s.damcon(e,tp,eg)
+	local bits=Duel.TeamBits(eg,function(tc) return s.filter(tc) and tc:GetControler() end)
+	e:SetLabel(bits)
+	return bits~=0
+end
+function s.damtg(e,tp,eg,ep,ev,re,r,rp,chk)
+	if chk==0 then return true end
+	local p=PLAYER_ALL
+	for _,team in ipairs(Duel.GetTeams()) do
+		if e:GetLabel()==1<<team then p=team end
+	end
+	Duel.SetOperationInfo(0,CATEGORY_DAMAGE,nil,0,p,1000)
+end
+function s.damop(e,tp)
+	for _,team in ipairs(Duel.GetTeams(tp)) do
+		if bit.extract(e:GetLabel(),team)~=0 then Duel.Damage(team,1000,REASON_EFFECT,true) end
+	end
+	Duel.RDComplete()
+end
+]],
+	["c18654201.lua"]=[[
+function s.regop(e,tp,eg,ep,ev,re,r,rp)
+	local bits=Duel.TeamBits(eg,function(tc) return tc:IsPreviousLocation(LOCATION_MZONE) and tc:IsMonster() and tc:GetControler() end)
+	if bits~=0 then Duel.RaiseSingleEvent(e:GetHandler(),EVENT_CUSTOM+id,re,r,rp,ep,bits) end
+end
+function s.hdtg(e,tp,eg,ep,ev,re,r,rp,chk)
+	if chk==0 then return e:GetHandler():IsRelateToEffect(e) end
+	local p=PLAYER_ALL
+	for _,team in ipairs(Duel.GetTeams()) do
+		if ev==1<<team then p=team end
+	end
+	Duel.SetOperationInfo(0,CATEGORY_TOGRAVE,nil,1,p,LOCATION_HAND)
+end
+function s.hdop(e,tp,eg,ep,ev)
+	if not e:GetHandler():IsRelateToEffect(e) or e:GetHandler():IsFacedown() then return end
+	for _,team in ipairs(Duel.GetTeams()) do
+		if bit.extract(ev,team)~=0 then Duel.DiscardHand(team,nil,1,1,REASON_EFFECT) end
+	end
+end
+]],
+	["c48171151.lua"]=[[
+function s.desgroupregop(e,tp,eg,ep,ev,re,r,rp)
+	local tg=eg:Filter(s.spconfilter,nil)
+	if #tg==0 then return end
+	for tc in tg:Iter() do tc:RegisterFlagEffect(id,RESET_CHAIN,0,1) end
+	if Duel.GetCurrentChain()==0 then s.desgroup:Clear() end
+	s.desgroup:Merge(tg)
+	s.desgroup:Remove(function(c) return not c:HasFlagEffect(id) end,nil)
+	for _,team in ipairs(Duel.TeamsOf(tg,Card.GetPreviousControler)) do
+		Duel.RaiseEvent(s.desgroup:Filter(Card.IsPreviousControler,nil,team),EVENT_CUSTOM+id,re,r,rp,team,ev)
+	end
+end
+]],
+	["c71645242.lua"]=[[
+function s.regcon(e,tp,eg)
+	local bits=Duel.TeamBits(eg,function(tc) return s.cfilter(tc,tc:GetControler()) and tc:GetControler() end)
+	e:SetLabel(bits)
+	return bits~=0
+end
+function s.atkspop(e,tp,eg,ep,ev)
+	local g=eg:Filter(s.atkfilter,nil,e)
+	local change=false
+	for tc in g:Iter() do
+		local half=math.ceil(tc:GetAttack()/2)
+		local e1=Effect.CreateEffect(e:GetHandler())
+		e1:SetType(EFFECT_TYPE_SINGLE)
+		e1:SetCode(EFFECT_SET_ATTACK_FINAL)
+		e1:SetValue(half)
+		e1:SetReset(RESET_EVENT|RESETS_STANDARD)
+		tc:RegisterEffect(e1)
+		if not tc:IsImmuneToEffect(e1) and half==tc:GetAttack() then change=true end
+	end
+	if not change then return end
+	for _,team in ipairs(Duel.GetTeams(tp)) do
+		if bit.extract(ev,team)~=0 and Duel.GetLocationCount(1-team,LOCATION_MZONE)>0
+			and Duel.IsPlayerCanSpecialSummonMonster(team,TOKEN_ROSE,SET_ROSE,TYPES_TOKEN,800,800,2,RACE_PLANT,ATTRIBUTE_DARK,POS_FACEUP_ATTACK,1-team) then
+			local token=Duel.CreateToken(team,TOKEN_ROSE)
+			Duel.SpecialSummonStep(token,0x20,team,1-team,false,false,POS_FACEUP_ATTACK)
+		end
+	end
+	Duel.SpecialSummonComplete()
+end
+]],
+	["c75782277.lua"]=[[
+function s.check(e,tp,eg,ep,ev,re,r,rp)
+	local g=eg:Filter(function(tc) return tc:IsFaceup() and tc:IsCode(CARD_HARPIE_LADY,CARD_HARPIE_LADY_SISTERS) end,nil)
+	for _,team in ipairs(Duel.TeamsOf(g,Card.GetControler)) do
+		Duel.RaiseEvent(g:Filter(Card.IsControler,nil,team),EVENT_CUSTOM+id,re,r,rp,team,0)
+	end
+end
+]],
+	["c94585852.lua"]=[[
+function s.regop(e,tp,eg,ep,ev,re,r,rp)
+	local g=eg:Filter(s.regfilter,nil)
+	for _,team in ipairs(Duel.TeamsOf(g,Card.GetControler)) do
+		local level=0
+		for tc in g:Iter() do
+			if tc:GetControler()==team then level=math.max(level,tc:GetLevel()) end
+		end
+		if level>0 then Duel.RaiseEvent(Group.CreateGroup(),EVENT_CUSTOM+id,re,r,rp,team,level) end
+	end
+end
+]],
+	["c32835363.lua"]=[[
+function s.regcon(e,tp,eg)
+	local bits=Duel.TeamBits(eg,function(tc)
+		return tc:IsPreviousLocation(LOCATION_MZONE) and tc:IsMonster() and tc:IsReason(REASON_EFFECT) and tc:GetControler()
+	end)
+	e:SetLabel(bits)
+	return bits~=0
+end
+function s.regop(e,tp)
+	Duel.RaiseSingleEvent(e:GetHandler(),EVENT_CUSTOM+id,e,0,tp,tp,e:GetLabel())
+end
+function s.damtg(e,tp,eg,ep,ev,re,r,rp,chk)
+	if chk==0 then return e:GetHandler():IsRelateToEffect(e) end
+	local p=PLAYER_ALL
+	for _,team in ipairs(Duel.GetTeams()) do
+		if ev==1<<team then p=team end
+	end
+	Duel.SetTargetParam(800)
+	Duel.SetOperationInfo(0,CATEGORY_DAMAGE,0,0,p,800)
+end
+function s.damop(e,tp,eg,ep,ev)
+	if not e:GetHandler():IsRelateToEffect(e) then return end
+	local d=Duel.GetChainInfo(0,CHAININFO_TARGET_PARAM)
+	for _,team in ipairs(Duel.GetTeams(tp)) do
+		if bit.extract(ev,team)~=0 then Duel.Damage(team,d,REASON_EFFECT,true) end
+	end
+	Duel.RDComplete()
+end
+]],
+	["c29307554.lua"]=[[
+function s.checkop(e,tp,eg)
+	Duel.FlagTeams(id,eg,function(tc)
+		return tc:IsPreviousLocation(LOCATION_MZONE) and tc:IsPreviousPosition(POS_DEFENSE)
+			and tc:GetReasonPlayer()~=tc:GetPreviousControler() and tc:GetReasonPlayer()
+	end)
+end
+]],
+	["c3972721.lua"]=[[
+function s.checkop(e,tp,eg)
+	Duel.FlagTeams(id,eg,function(tc)
+		return tc:IsType(TYPE_SYNCHRO) and tc:IsPreviousLocation(LOCATION_MZONE)
+			and ((tc:IsReason(REASON_BATTLE) and (tc:GetBattlePosition()&POS_FACEUP)~=0)
+			or (not tc:IsReason(REASON_BATTLE) and tc:IsPreviousPosition(POS_FACEUP)))
+			and tc:GetPreviousControler()~=tc:GetReasonPlayer() and tc:GetReasonPlayer()
+	end)
+end
+]],
+	["c42589641.lua"]=[[
+function s.checkop(e,tp,eg)
+	Duel.FlagTeams(id,eg,function(tc)
+		return not tc:IsSetCard(SET_TELLARKNIGHT) and tc:GetSummonPlayer()
+	end)
+end
+]],
+	["c43383478.lua"]=[[
+function s.checkop(e,tp,eg)
+	Duel.FlagTeams(id,eg,function(tc)
+		return tc:IsSetCard(SET_RAIDRAPTOR) and tc:IsType(TYPE_XYZ) and tc:IsReason(REASON_DESTROY) and tc:GetPreviousControler()
+	end)
+end
+]],
+	["c60621361.lua"]=[[
+function s.spcheckop(e,tp,eg)
+	Duel.FlagTeams(id,eg,function(tc)
+		return tc:GetSummonPlayer()
+	end)
+end
+]],
+	["c62161698.lua"]=[[
+function s.checkop(e,tp,eg)
+	Duel.FlagTeams(id,eg,function(tc)
+		return tc:IsPreviousLocation(LOCATION_MZONE) and tc:GetPreviousControler()
+	end)
+end
+]],
+	["c76636978.lua"]=[[
+function s.checkop(e,tp,eg)
+	Duel.FlagTeams(id+1,eg,function(tc)
+		return s.checkfilter(tc) and tc:GetPreviousControler()
+	end)
+end
+]],
+	["c17269895.lua"]=[[
+function s.checkop(e,tp,eg)
+	for tc in eg:Iter() do Duel.RegisterFlagEffect(tc:GetSummonPlayer(),id,RESET_PHASE|PHASE_END,0,1) end
+end
+]],
+	["c27308231.lua"]=[[
+function s.checkop()
+	for _,team in ipairs(Duel.GetTeams()) do
+		local bc=Duel.GetBattleMonster(team)
+		if bc and bc:IsSetCard(SET_K9) then Duel.RegisterFlagEffect(team,id,RESET_PHASE|PHASE_END,0,1) end
+	end
+end
+]],
+	["c53792930.lua"]=[[
+function s.checkop()
+	for _,team in ipairs(Duel.GetTeams()) do
+		local bc=Duel.GetBattleMonster(team)
+		if bc and bc:IsSetCard(SET_K9) then Duel.RegisterFlagEffect(team,id,RESET_PHASE|PHASE_END,0,1) end
+	end
+end
+]],
+	["c89405199.lua"]=[[
+function s.drop(e,tp,eg,ep,ev)
+	local c=e:GetHandler()
+	local ct=c:GetFlagEffectLabel(id+ep)
+	if ct then c:SetFlagEffectLabel(id+ep,ct+ev)
+	else c:RegisterFlagEffect(id+ep,RESETS_STANDARD_PHASE_END,0,1,ev) end
+end
+function s.damcon(e)
+	for _,team in ipairs(Duel.GetTeams()) do
+		if e:GetHandler():GetFlagEffect(id+team)>0 then return true end
+	end
+	return false
+end
+function s.damtg(e,tp,eg,ep,ev,re,r,rp,chk)
+	if chk==0 then return true end
+	local hit={}
+	for _,team in ipairs(Duel.GetTeams()) do
+		if e:GetHandler():GetFlagEffectLabel(id+team) then hit[#hit+1]=team end
+	end
+	if #hit==1 then Duel.SetOperationInfo(0,CATEGORY_DAMAGE,nil,0,hit[1],e:GetHandler():GetFlagEffectLabel(id+hit[1])*500)
+	else Duel.SetOperationInfo(0,CATEGORY_DAMAGE,nil,0,PLAYER_ALL,0) end
+end
+function s.damop(e,tp)
+	local c=e:GetHandler()
+	if not c:IsRelateToEffect(e) then return end
+	for _,team in ipairs(Duel.GetTeams(tp)) do
+		local ct=c:GetFlagEffectLabel(id+team)
+		if ct then Duel.Damage(team,ct*500,REASON_EFFECT,true) end
+	end
+	Duel.RDComplete()
+end
+]],
+)lua" R"lua(
+	["c57666212.lua"]=[[
+function s.operation(e)
+	local tg=Duel.GetChainInfo(0,CHAININFO_TARGET_CARDS):Filter(Card.IsRelateToEffect,nil,e)
+	Duel.Destroy(tg,REASON_EFFECT)
+	local g=Duel.GetOperatedGroup()
+	local lost={}
+	for tc in g:Iter() do
+		local team=tc:GetPreviousControler()
+		lost[team]=(lost[team] or 0)+1
+	end
+	for _,team in ipairs(Duel.GetTeams()) do
+		if lost[team] and Duel.SelectYesNo(team,aux.Stringid(id,1)) then Duel.Draw(team,lost[team],REASON_EFFECT) end
+	end
+end
+]],
+	["c47355498.lua"]=[[
+local function stops(team) return not Duel.IsPlayerAffectedByEffect(team,EFFECT_NECRO_VALLEY_IM) end
+local function moves(ev,category,re)
+	local ex,tg,ct,p,v=Duel.GetOperationInfo(ev,category)
+	if not ex then return false end
+	if (category==CATEGORY_LEAVE_GRAVE or v==LOCATION_GRAVE) and ct>0 and not tg then
+		local some,every=false,true
+		for _,team in ipairs(Duel.GetTeams()) do
+			if p==PLAYER_ALL or p==PLAYER_EITHER or p==team then
+				if stops(team) then some=true else every=false end
+			end
+		end
+		if p==PLAYER_EITHER then return every end
+		return some
+	end
+	return tg and #tg>0 and tg:IsExists(function(c) return stops(c:GetControler()) and c:IsHasEffect(EFFECT_NECRO_VALLEY) and c:IsRelateToEffect(re) end,1,nil)
+end
+function s.disop(e,tp,eg,ep,ev,re)
+	if not Duel.IsChainDisablable(ev) or re:GetHandler():IsHasEffect(EFFECT_NECRO_VALLEY_IM) then return end
+	for _,category in ipairs{CATEGORY_SPECIAL_SUMMON,CATEGORY_REMOVE,CATEGORY_TOHAND,CATEGORY_TODECK,CATEGORY_TOEXTRA,CATEGORY_EQUIP,CATEGORY_SET,CATEGORY_LEAVE_GRAVE} do
+		if moves(ev,category,re) then Duel.NegateEffect(ev) return end
+	end
+end
+]],
+	["c28566710.lua"]=[[
+function s.checkop()
+	local left={}
+	for _,team in ipairs(Duel.GetTeams()) do
+		if Duel.GetFieldGroupCount(team,LOCATION_MZONE,0)>0 then left[#left+1]=team end
+	end
+	Duel.Win(#left==1 and left[1] or PLAYER_NONE,WIN_REASON_LAST_TURN)
+end
+]],
+	["c25964547.lua"]=[[
+function s.operation(e,tp)
+	local g=Duel.GetMatchingGroup(s.filter,tp,LOCATION_DECK|LOCATION_HAND,0,nil)
+	if g:GetClassCount(Card.GetCode)<2 then return end
+	Duel.Hint(HINT_SELECTMSG,tp,aux.Stringid(id,0))
+	local mine=g:Select(tp,1,1,nil):GetFirst()
+	g:Remove(Card.IsCode,nil,mine:GetCode())
+	Duel.Hint(HINT_SELECTMSG,tp,aux.Stringid(id,1))
+	local theirs=g:Select(tp,1,1,nil):GetFirst()
+	Duel.PlaceFieldSpell(mine,tp,tp)
+	Duel.PlaceFieldSpell(theirs,tp,1-tp)
+end
+]],
+	["c48736598.lua"]=[[
+local function pointed()
+	return setmetatable({},{__index=function(_,p) return aux.GetMMZonesPointedTo(p) end})
+end
+function s.sptg(e,tp,eg,ep,ev,re,r,rp,chk)
+	local zones=pointed()
+	if chk==0 then return Duel.IsExistingMatchingCard(s.spfilter,tp,LOCATION_HAND|LOCATION_GRAVE,0,1,nil,e,tp,tp,zones) or Duel.IsExistingMatchingCard(s.spfilter,tp,LOCATION_HAND|LOCATION_GRAVE,0,1,nil,e,tp,1-tp,zones) end
+	Duel.SetOperationInfo(0,CATEGORY_SPECIAL_SUMMON,nil,1,tp,LOCATION_HAND|LOCATION_GRAVE)
+end
+function s.spop(e,tp)
+	local zones=pointed()
+	local from=LOCATION_HAND|LOCATION_GRAVE
+	local g=Duel.GetMatchingGroup(aux.NecroValleyFilter(s.spfilter),tp,from,0,nil,e,tp,tp,zones)+Duel.GetMatchingGroup(aux.NecroValleyFilter(s.spfilter),tp,from,0,nil,e,tp,1-tp,zones)
+	if #g==0 then return end
+	local ft=0
+	for _,team in ipairs(Duel.GetTeams(tp)) do ft=ft+Duel.GetLocationCount(team,LOCATION_MZONE,tp,LOCATION_REASON_TOFIELD,zones[team]) end
+	Duel.Hint(HINT_SELECTMSG,tp,HINTMSG_SPSUMMON)
+	local sg=g:Select(tp,1,Duel.IsPlayerAffectedByEffect(tp,CARD_BLUEEYES_SPIRIT) and 1 or math.min(ft,2),nil)
+	for tc in sg:Iter() do
+		local p=tp
+		if s.spfilter(tc,e,tp,1-tp,zones) and (not s.spfilter(tc,e,tp,tp,zones) or Duel.SelectYesNo(tp,aux.Stringid(id,2))) then p=1-tp end
+		Duel.SpecialSummonStep(tc,0,tp,p,false,false,POS_FACEUP,zones[p])
+	end
+	Duel.SpecialSummonComplete()
+end
+]],
 }
+)lua" R"lua(
 function Duel.AdaptScript(text,name)
 	local count=#Duel.GetTeams()
 	-- "i" is usually a plain counter; here it is a player

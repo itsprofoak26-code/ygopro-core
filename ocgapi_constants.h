@@ -297,7 +297,8 @@
 #define MSG_AI_NAME              163
 #define MSG_SHOW_HINT            164
 #define MSG_PLAYER_HINT          165
-#define MSG_TEAM_LOCK            238 /* team play: team u8, duelist u8, add u8, is_restriction u8, card code u32, description u64 */
+#define MSG_TEAM_LOCK            238 /* team play: team u8, duelist u8, add u8, is_restriction u8, card code u32, description u64.
+                                        duelist 255: the whole team; is_restriction is then a TEAM_CONDITION_* */
 #define MSG_TEAM_TOKEN           239 /* 3+ teams, battle token: team u8, has it u8 */
 #define MSG_TEAM_OUT             240 /* 3+ teams, a team is eliminated and its cards leave: team u8, reason u8 (as MSG_WIN) */
 #define MSG_TEAM_ATTACK          241 /* 3+ teams, sent before MSG_ATTACK: attacking team u8, attacked team u8 */

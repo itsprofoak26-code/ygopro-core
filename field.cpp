@@ -623,6 +623,8 @@ int32_t field::is_field_location_valid(uint32_t location, uint32_t sequence) {
 }
 // return: the given slot in LOCATION_MZONE or all LOCATION_SZONE is available or not
 int32_t field::is_location_useable(uint32_t playerid, uint32_t location, uint32_t sequence) {
+	if((location & (LOCATION_ONFIELD | LOCATION_FZONE | LOCATION_PZONE | LOCATION_STZONE | LOCATION_MMZONE | LOCATION_EMZONE)) && is_out(static_cast<uint8_t>(playerid)))
+		return FALSE;
 	uint32_t flag = player[playerid].disabled_location | player[playerid].used_location;
 	if(location == LOCATION_EMZONE) {
 		sequence += 5;
@@ -663,6 +665,8 @@ int32_t field::is_location_useable(uint32_t playerid, uint32_t location, uint32_
 // list: store local flag in list
 // return: usable count of LOCATION_MZONE or real LOCATION_SZONE of playerid requested by uplayer (may be negative)
 int32_t field::get_useable_count(card* pcard, uint8_t playerid, uint8_t location, uint8_t uplayer, LOCATION_REASON reason, uint32_t zone, uint32_t* list) {
+	if(is_out(playerid))
+		return 0;
 	if(location == LOCATION_MZONE && pcard && pcard->current.location == LOCATION_EXTRA)
 		return get_useable_count_fromex(pcard, playerid, uplayer, zone, list);
 	else
@@ -1593,6 +1597,81 @@ uint8_t field::team_event_duelist(const tevent& evt, uint8_t team) const {
 	}
 	return found;
 }
+// Team play: what every player should be able to look up about a team, whichever card causes it: what it
+// cannot do or can only do in part. Compared with what was announced last, so only changes are sent.
+// Restrictions on single duelists have their own message (team_announce_lock), and texts a card shows
+// itself come as MSG_PLAYER_HINT.
+void field::announce_conditions() {
+	if(!is_team_play())
+		return;
+	static constexpr std::pair<uint32_t, uint8_t> kinds[] = {
+		{ EFFECT_CANNOT_SPECIAL_SUMMON, 1 }, { EFFECT_CANNOT_SUMMON, 2 }, { EFFECT_CANNOT_MSET, 3 }, { EFFECT_CANNOT_FLIP_SUMMON, 4 },
+		{ EFFECT_CANNOT_SSET, 5 }, { EFFECT_CANNOT_ACTIVATE, 6 }, { EFFECT_CANNOT_DRAW, 7 }, { EFFECT_CANNOT_TO_HAND, 8 },
+		{ EFFECT_CANNOT_REMOVE, 9 }, { EFFECT_CANNOT_ATTACK, 10 }, { EFFECT_CANNOT_ATTACK_ANNOUNCE, 10 }, { EFFECT_CANNOT_BP, 11 },
+		{ EFFECT_SKIP_BP, 11 }, { EFFECT_CANNOT_M2, 12 }, { EFFECT_SKIP_M2, 12 }, { EFFECT_SKIP_DP, 13 }, { EFFECT_SKIP_M1, 14 },
+		{ EFFECT_SKIP_TURN, 15 }, { EFFECT_CHANGE_DAMAGE, 16 }, { EFFECT_NO_EFFECT_DAMAGE, 16 }, { EFFECT_REFLECT_DAMAGE, 16 },
+		{ EFFECT_REVERSE_DAMAGE, 16 }, { EFFECT_AVOID_BATTLE_DAMAGE, 17 }, { EFFECT_CHANGE_BATTLE_DAMAGE, 17 },
+		{ EFFECT_TO_GRAVE_REDIRECT, 18 }, { EFFECT_SPSUMMON_COUNT_LIMIT, 19 }, { EFFECT_HAND_LIMIT, 20 }, { EFFECT_CANNOT_RELEASE, 21 },
+		{ EFFECT_CANNOT_TRIGGER, 22 }, { EFFECT_DISABLE, 23 }, { EFFECT_REVERSE_RECOVER, 24 },
+	};
+	constexpr uint8_t IN_PART = 0x80; // only for some cards, or only in some cases
+	std::set<std::tuple<uint8_t, uint32_t, uint64_t>> now[TEAM_SLOTS];
+	const auto sides = teams();
+	for(const auto& kind : kinds) {
+		const auto range = effects.aura_effect.equal_range(kind.first);
+		for(auto it = range.first; it != range.second; ++it) {
+			effect* peffect = it->second;
+			if(!(peffect->type & EFFECT_TYPE_FIELD) || peffect->from_start || peffect->team_lock || !peffect->owner)
+				continue;
+			const bool lingering = peffect->is_flag(EFFECT_FLAG_FIELD_ONLY);
+			if(lingering && peffect->is_flag(EFFECT_FLAG_CLIENT_HINT) && peffect->is_flag(EFFECT_FLAG_PLAYER_TARGET))
+				continue;
+			if(std::any_of(sides.begin(), sides.end(), [&](uint8_t team) { return peffect->team_duelist[team] < TEAM_MAX_DUELISTS; }))
+				continue;
+			if(!lingering) {
+				// Never give away a card the other teams cannot see
+				const auto* handler = peffect->get_handler();
+				if(!handler || !(handler->current.location & (LOCATION_ONFIELD | LOCATION_GRAVE | LOCATION_REMOVED))
+				   || (!(handler->current.location & LOCATION_GRAVE) && !(handler->current.position & POS_FACEUP)))
+					continue;
+			}
+			if(!peffect->is_available())
+				continue;
+			const auto self = peffect->get_handler_player();
+			uint8_t what = kind.second;
+			if(peffect->target || peffect->is_flag(EFFECT_FLAG_FUNC_VALUE))
+				what |= IN_PART;
+			for(const uint8_t team : sides) {
+				const bool own = peffect->is_flag(EFFECT_FLAG_ABSOLUTE_TARGET) ? team == peffect->absolute_side() : team == self;
+				if((own ? peffect->s_range : peffect->o_range) && !peffect->misses_team(team))
+					now[team].emplace(what, peffect->owner->data.code, peffect->description);
+			}
+		}
+	}
+	for(const uint8_t team : sides) {
+		auto& shown = core.shown_conditions[team];
+		if(shown == now[team])
+			continue;
+		auto send = [&](const std::tuple<uint8_t, uint32_t, uint64_t>& condition, bool add) {
+			auto message = pduel->new_message(MSG_TEAM_LOCK);
+			message->write<uint8_t>(team);
+			message->write<uint8_t>(0xff);
+			message->write<uint8_t>(add ? 1 : 0);
+			message->write<uint8_t>(std::get<0>(condition));
+			message->write<uint32_t>(std::get<1>(condition));
+			message->write<uint64_t>(std::get<2>(condition));
+		};
+		for(const auto& condition : shown) {
+			if(!now[team].count(condition))
+				send(condition, false);
+		}
+		for(const auto& condition : now[team]) {
+			if(!shown.count(condition))
+				send(condition, true);
+		}
+		shown = std::move(now[team]);
+	}
+}
 void field::team_lock_message(const effect* peffect, uint8_t team, uint8_t mask, bool add) {
 	for(uint8_t d = 0; d < 3; ++d) {
 		if(!((mask >> d) & 1))
@@ -1744,6 +1823,7 @@ void field::add_effect(effect* peffect, uint8_t owner_player) {
 		peffect->handler = peffect->owner;
 		peffect->effect_owner = owner_player;
 		peffect->id = peffect->initial_id = infos.field_id++;
+		peffect->from_start = infos.turn_id == 0;
 	}
 	peffect->card_type = peffect->owner->data.type;
 	effect_container::iterator it;
@@ -1967,6 +2047,12 @@ void field::filter_affected_cards(effect* peffect, card_set* cset) {
 		if(range & LOCATION_EXTRA)
 			cvec.push_back(&player[self].list_extra);
 	}
+	for(const uint8_t team : teams_out()) {
+		if(peffect->o_range & LOCATION_GRAVE)
+			cvec.push_back(&player[team].list_grave);
+		if(peffect->o_range & LOCATION_REMOVED)
+			cvec.push_back(&player[team].list_remove);
+	}
 	for(auto& cvit : cvec) {
 		for(auto& pcard : *cvit) {
 			if(pcard && peffect->is_target(pcard))
@@ -1999,6 +2085,12 @@ void field::filter_inrange_cards(effect* peffect, card_set* cset) {
 			cvec.push_back(&player[self].list_main);
 		if(range & LOCATION_EXTRA)
 			cvec.push_back(&player[self].list_extra);
+	}
+	for(const uint8_t team : teams_out()) {
+		if(peffect->o_range & LOCATION_GRAVE)
+			cvec.push_back(&player[team].list_grave);
+		if(peffect->o_range & LOCATION_REMOVED)
+			cvec.push_back(&player[team].list_remove);
 	}
 	for(auto& cvit : cvec) {
 		for(auto& pcard : *cvit) {

@@ -12,6 +12,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility> //std::forward
@@ -395,6 +396,7 @@ struct processor {
 	uint8_t attacked_team{ PLAYER_NONE };   // the team the current attack is declared on
 	uint8_t attacked_this_turn{ 0 };        // teams attacked this turn (bit = team index)
 	uint8_t battle_tokens[TEAM_SLOTS]{};    // 1 = has a battle token
+	std::set<std::tuple<uint8_t, uint32_t, uint64_t>> shown_conditions[TEAM_SLOTS]; // see announce_conditions
 	bool team_out[TEAM_SLOTS]{};            // eliminated
 	bool team_surrendered[TEAM_SLOTS]{};    // gave up: loses at the next check, whatever its LP
 	uint8_t team_leaving[TEAM_SLOTS]{};     // has lost (1 LP, 2 no card to draw, 3 card effect), cards still to be removed
@@ -405,6 +407,7 @@ struct processor {
 	uint8_t last_tributed_team{ PLAYER_NONE }; // whose monster was last tributed by an opposing team
 	uint8_t focus_player{ PLAYER_NONE };    // reactive effect, or one whose condition not everyone meets: for this team...
 	bool focus_kept{ false };               // the next script function called is the effect's own
+	bool focus_event{ false };              // it answers something that team did, so it is about nobody else
 	uint8_t focus_teams{ 0 };               // ...only these opposing teams are affected (turn order bits, 0: all)
 	uint8_t focus_found{ 0 };               // the last activation check: opposing teams that meet the condition
 	action_counter_t summon_counter;
@@ -520,6 +523,8 @@ public:
 	team_list teams() const { return teams_from(team_id(0)); }
 	team_list teams_from(uint8_t team) const;    // this team, then the others in turn order
 	team_list opposing(uint8_t team, bool everyone = false) const;
+	team_list teams_out() const;                 // eliminated: only their Graveyards and banished cards are left
+	bool is_out(uint8_t team) const { return is_multi() && is_team(team) && core.team_out[team]; }
 	uint8_t opponent(uint8_t team) const;        // the one opposing team, or the nearest one
 	uint8_t responder_after(uint8_t team) const; // who may respond after this team acted or passed
 	uint8_t nth_side(uint8_t first, uint8_t n) const; // the n-th team, starting with this one
@@ -553,13 +558,15 @@ public:
 	void battle_token_message(uint8_t team);
 	bool check_eliminations();                   // true: the duel is over
 	void eliminate_team(uint8_t team);
+	void take_out_cards(uint8_t team, bool leaving);
 	void link_shared_zones();
 	void set_focus(uint8_t playerid, const effect* peffect, const tevent& e, bool resolving = false);
 	struct focus_guard {
 		field& f;
 		uint8_t player, teams;
-		explicit focus_guard(field& f_) : f(f_), player(f_.core.focus_player), teams(f_.core.focus_teams) {}
-		~focus_guard() { f.core.focus_player = player; f.core.focus_teams = teams; }
+		bool event;
+		explicit focus_guard(field& f_) : f(f_), player(f_.core.focus_player), teams(f_.core.focus_teams), event(f_.core.focus_event) {}
+		~focus_guard() { f.core.focus_player = player; f.core.focus_teams = teams; f.core.focus_event = event; }
 	};
 	// Team play: number of duelists in each team (from the cards added; 0 = an empty practice team)
 	uint8_t team_size[TEAM_SLOTS]{};
@@ -598,6 +605,7 @@ public:
 	bool team_lock_allows(uint8_t team, uint8_t duelist, card* pcard, uint32_t sumtype);
 	bool team_material_allowed(card* material, card* target, uint8_t playerid, uint32_t sumtype);
 	void team_add_helper(card* pcard);
+	void announce_conditions();
 	void team_lock_message(const effect* peffect, uint8_t team, uint8_t mask, bool add);
 	// Tell players which duelists a lingering restriction binds (or no longer binds)
 	void team_announce_lock(const effect* peffect, bool add);

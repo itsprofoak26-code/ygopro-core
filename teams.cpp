@@ -44,6 +44,14 @@ field::team_list field::teams_from(uint8_t team) const {
 	}
 	return list;
 }
+field::team_list field::teams_out() const {
+	team_list list;
+	for(uint32_t i = 0; i < team_count; ++i) {
+		if(is_out(team_id(i)))
+			list.push(team_id(i));
+	}
+	return list;
+}
 field::team_list field::opposing(uint8_t team, bool everyone) const {
 	team_list list;
 	const uint8_t only = !everyone && is_multi() && core.focus_player == team ? core.focus_teams : 0;
@@ -144,13 +152,25 @@ std::vector<field::side> field::side_list(uint8_t self, uint32_t location1, uint
 		self = OPPOSING_LAST;
 	// "Everything on the field" reaches every team, even for an effect answering one of them
 	const bool everyone = location1 == location2;
+	// The Graveyard and the banished cards of an eliminated team are there for every other team
+	auto add_out = [&](uint8_t from, uint32_t location) {
+		location &= LOCATION_GRAVE | LOCATION_REMOVED;
+		if(!location || (!everyone && core.focus_player == from && core.focus_teams && core.focus_event))
+			return;
+		for(const uint8_t team : teams_out()) {
+			if(team != from)
+				sides.push_back({ team, location });
+		}
+	};
 	if(is_team(self)) {
 		sides.push_back({ self, location1 });
 		for(const uint8_t team : opposing(self, everyone))
 			sides.push_back({ team, location2 });
+		add_out(self, location2);
 	} else if(is_opposing_set(self) && is_team(set_owner(self))) {
 		for(const uint8_t team : opposing(set_owner(self), everyone))
 			sides.push_back({ team, location1 });
+		add_out(set_owner(self), location1);
 		sides.push_back({ set_owner(self), location2 });
 	}
 	return sides;
@@ -160,24 +180,25 @@ std::vector<field::side> field::side_list(uint8_t self, uint32_t location1, uint
 void field::set_focus(uint8_t playerid, const effect* peffect, const tevent& e, bool resolving) {
 	core.focus_player = PLAYER_NONE;
 	core.focus_teams = 0;
+	core.focus_event = false;
 	if(!is_multi() || !is_team(playerid) || (peffect->type & EFFECT_TYPE_CONTINUOUS))
 		return;
+	const auto code = e.event_code;
+	if(!(code == 0 || code == EVENT_FREE_CHAIN || code == EVENT_ADJUST || (code & 0xfffff000u) == EVENT_PHASE || (code & 0xfffff000u) == EVENT_PHASE_START)) {
+		for(const uint8_t team : { e.reason_player, e.event_player }) {
+			if(is_team(team) && team != playerid && !core.team_out[team]) {
+				core.focus_player = playerid;
+				core.focus_teams = static_cast<uint8_t>(1u << team_index(team));
+				core.focus_event = true;
+				break;
+			}
+		}
+	}
 	if(resolving && !core.current_chain.empty()) {
 		const auto& ch = core.current_chain.back();
 		if(ch.opponents && ch.triggering_effect == peffect && ch.triggering_player == playerid) {
 			core.focus_player = playerid;
 			core.focus_teams = ch.opponents;
-			return;
-		}
-	}
-	const auto code = e.event_code;
-	if(code == 0 || code == EVENT_FREE_CHAIN || code == EVENT_ADJUST || (code & 0xfffff000u) == EVENT_PHASE || (code & 0xfffff000u) == EVENT_PHASE_START)
-		return;
-	for(const uint8_t team : { e.reason_player, e.event_player }) {
-		if(is_team(team) && team != playerid) {
-			core.focus_player = playerid;
-			core.focus_teams = static_cast<uint8_t>(1u << team_index(team));
-			return;
 		}
 	}
 }
@@ -449,8 +470,47 @@ void field::eliminate_team(uint8_t team) {
 		message->write<uint8_t>(team);
 		message->write<uint8_t>(core.team_leaving[team]);
 	}
-	// Its own cards leave the duel wherever they are. Other teams' cards it was using, or that were
-	// attached to or equipped to a leaving card, go to their owners.
+	take_out_cards(team, true);
+	core.team_out[team] = true;
+	core.battle_tokens[team] = 0;
+	core.shown_conditions[team].clear();
+	// What its cards left behind for the rest of the duel ends too, except the watchers scripts share
+	std::vector<effect*> lingering;
+	for(const auto& it : effects.indexer) {
+		auto* peffect = it.first;
+		if(peffect->is_flag(EFFECT_FLAG_FIELD_ONLY) && peffect->effect_owner == team && !peffect->global_watcher)
+			lingering.push_back(peffect);
+	}
+	std::sort(lingering.begin(), lingering.end(), [](const effect* a, const effect* b) { return a->id < b->id; });
+	for(auto& peffect : lingering)
+		remove_effect(peffect);
+	auto from_team = [&](const chain& ch) {
+		return ch.triggering_player == team || (!ch.triggering_effect->is_flag(EFFECT_FLAG_FIELD_ONLY) && ch.triggering_effect->get_handler()->owner == team);
+	};
+	for(auto* list : { &core.new_fchain, &core.new_fchain_s, &core.new_fchain_b, &core.new_ochain, &core.new_ochain_s, &core.new_ochain_b,
+	                   &core.new_ochain_h, &core.new_chains, &core.ignition_priority_chains, &core.delayed_continuous_tp, &core.delayed_continuous_ntp })
+		list->remove_if(from_team);
+	for(auto* list : { &core.delayed_quick, &core.delayed_quick_tmp }) {
+		for(auto it = list->begin(); it != list->end();) {
+			auto rm = it++;
+			if(rm->first->get_handler_player() == team || rm->first->get_handler_player() == PLAYER_NONE)
+				list->erase(rm);
+		}
+	}
+	for(auto it = core.quick_f_chain.begin(); it != core.quick_f_chain.end();) {
+		auto rm = it++;
+		if(from_team(rm->second))
+			core.quick_f_chain.erase(rm);
+	}
+	if(infos.turn_player == team)
+		core.force_turn_end = true;
+	core.re_adjust = true;
+}
+// Its own cards leave the duel wherever they are, except those in its Graveyard and its banished ones: the
+// other teams can still use these. Other teams' cards it was using, or that were attached to or equipped to
+// a leaving card, go to their owners.
+// `leaving` false: the team was out already, and an effect sent something to its hand, Deck or field.
+void field::take_out_cards(uint8_t team, bool leaving) {
 	std::vector<card*> gone, returned;
 	auto sort_out = [&](card* pcard, auto& self) -> void {
 		if(std::find(gone.begin(), gone.end(), pcard) != gone.end() || std::find(returned.begin(), returned.end(), pcard) != returned.end())
@@ -464,12 +524,14 @@ void field::eliminate_team(uint8_t team) {
 	for(uint32_t i = 0; i < team_count; ++i) {
 		const auto side = team_id(i);
 		auto& lists = player[side];
-		for(auto* list : { &lists.list_mzone, &lists.list_szone, &lists.list_hand, &lists.list_main, &lists.list_extra, &lists.list_grave, &lists.list_remove }) {
+		for(auto* list : { &lists.list_mzone, &lists.list_szone, &lists.list_hand, &lists.list_main, &lists.list_extra }) {
 			for(auto& pcard : *list) {
 				if(!pcard)
 					continue;
-				if(side == team || pcard->owner == team)
+				if(side == team || (leaving && pcard->owner == team))
 					sort_out(pcard, sort_out);
+				if(!leaving)
+					continue;
 				for(auto& material : pcard->xyz_materials) {
 					if(material->owner == team)
 						sort_out(material, sort_out);
@@ -477,6 +539,8 @@ void field::eliminate_team(uint8_t team) {
 			}
 		}
 	}
+	if(gone.empty() && returned.empty())
+		return;
 	auto detach = [&](card* pcard) {
 		pcard->unequip();
 		const auto equips = pcard->equiping_cards;
@@ -508,10 +572,10 @@ void field::eliminate_team(uint8_t team) {
 		message->write(pcard->get_info_location());
 		message->write<uint32_t>(pcard->current.reason);
 	}
-	// The client takes the hidden and shared piles of the team away itself; name the rest
+	// The client takes the hidden piles of a team that goes out away itself; name the rest
 	std::vector<card*> named;
 	std::copy_if(gone.begin(), gone.end(), std::back_inserter(named), [&](const card* pcard) {
-		return pcard->overlay_target || (pcard->current.location & LOCATION_ONFIELD) || pcard->current.controler != team;
+		return !leaving || pcard->overlay_target || (pcard->current.location & LOCATION_ONFIELD) || pcard->current.controler != team;
 	});
 	for(size_t start = 0; start < named.size(); start += 255) {
 		const auto count = std::min<size_t>(named.size() - start, 255);
@@ -529,37 +593,5 @@ void field::eliminate_team(uint8_t team) {
 		remove_card(pcard);
 	}
 	core.shuffle_check_disabled = shuffle_disabled;
-	core.team_out[team] = true;
-	core.battle_tokens[team] = 0;
-	// What its cards left behind for the rest of the duel ends too, except the watchers scripts share
-	std::vector<effect*> lingering;
-	for(const auto& it : effects.indexer) {
-		auto* peffect = it.first;
-		if(peffect->is_flag(EFFECT_FLAG_FIELD_ONLY) && peffect->effect_owner == team && !peffect->global_watcher)
-			lingering.push_back(peffect);
-	}
-	std::sort(lingering.begin(), lingering.end(), [](const effect* a, const effect* b) { return a->id < b->id; });
-	for(auto& peffect : lingering)
-		remove_effect(peffect);
-	auto from_team = [&](const chain& ch) {
-		return ch.triggering_player == team || (!ch.triggering_effect->is_flag(EFFECT_FLAG_FIELD_ONLY) && ch.triggering_effect->get_handler()->owner == team);
-	};
-	for(auto* list : { &core.new_fchain, &core.new_fchain_s, &core.new_fchain_b, &core.new_ochain, &core.new_ochain_s, &core.new_ochain_b,
-	                   &core.new_ochain_h, &core.new_chains, &core.ignition_priority_chains, &core.delayed_continuous_tp, &core.delayed_continuous_ntp })
-		list->remove_if(from_team);
-	for(auto* list : { &core.delayed_quick, &core.delayed_quick_tmp }) {
-		for(auto it = list->begin(); it != list->end();) {
-			auto rm = it++;
-			if(rm->first->get_handler_player() == team || rm->first->get_handler_player() == PLAYER_NONE)
-				list->erase(rm);
-		}
-	}
-	for(auto it = core.quick_f_chain.begin(); it != core.quick_f_chain.end();) {
-		auto rm = it++;
-		if(from_team(rm->second))
-			core.quick_f_chain.erase(rm);
-	}
-	if(infos.turn_player == team)
-		core.force_turn_end = true;
 	core.re_adjust = true;
 }

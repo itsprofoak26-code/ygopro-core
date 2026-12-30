@@ -34,6 +34,7 @@ public:
 	// Team play: a restriction its user put on themselves ("you cannot Special Summon..."): bit mask
 	// of the duelists of the team (effect_owner) it binds. 0: not such a restriction.
 	uint8_t team_lock{ 0 };
+	bool from_start{ false };      // registered before the duel began: a card's script keeping notes
 	uint16_t team_lock_chain{ 0 }; // chain link that created it (duelists who help pay join the lock)
 	uint8_t team_user{ DUELIST_ANY }; // duelist who used the card that created this effect
 	uint16_t type{};

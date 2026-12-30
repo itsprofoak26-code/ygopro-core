@@ -89,7 +89,7 @@ int32_t effect::is_available() {
 		card* phandler = get_handler();
 		card* powner = get_owner();
 		if (!is_flag(EFFECT_FLAG_FIELD_ONLY)) {
-			if(phandler->current.controler == PLAYER_NONE)
+			if(phandler->current.controler == PLAYER_NONE || pduel->game_field->is_out(phandler->current.controler))
 				return FALSE;
 			if(!is_in_range_of_symbolic_mzone(phandler) || !in_range(phandler))
 				return FALSE;
@@ -147,6 +147,10 @@ int32_t effect::is_activateable(uint8_t playerid, const tevent& e, int32_t negle
 	if(!(type & EFFECT_TYPE_ACTIONS))
 		return FALSE;
 	if(!check_count_limit(playerid))
+		return FALSE;
+	// A card in the Graveyard of an eliminated team, or banished there, does nothing by itself. What it
+	// has to clean up when it leaves the field (continuous and only about itself) still happens.
+	if(!is_flag(EFFECT_FLAG_FIELD_ONLY) && !((type & EFFECT_TYPE_CONTINUOUS) && (type & EFFECT_TYPE_SINGLE)) && pduel->game_field->is_out(get_handler()->current.controler))
 		return FALSE;
 	if (!is_flag(EFFECT_FLAG_FIELD_ONLY)) {
 		if (type & EFFECT_TYPE_ACTIVATE) {

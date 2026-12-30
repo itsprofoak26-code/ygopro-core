@@ -4701,6 +4701,8 @@ bool field::process(Processors::Adjust& arg) {
 					if(core.team_leaving[team])
 						eliminate_team(team);
 				}
+				for(const uint8_t team : teams_out())
+					take_out_cards(team, false);
 			}
 		} else if(!core.force_turn_end){
 			uint32_t winp = 5, rea = 1;
@@ -4949,6 +4951,7 @@ bool field::process(Processors::Adjust& arg) {
 			if(core.shuffle_hand_check[p])
 				shuffle(p, LOCATION_HAND);
 		}
+		announce_conditions();
 		return FALSE;
 	}
 	case 13: {
