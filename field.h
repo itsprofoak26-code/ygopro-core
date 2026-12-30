@@ -619,7 +619,7 @@ public:
 	// Brings that duelist's cards to the top (or bottom) of the team's shared Deck/face-down Extra Deck
 	// list, keeping each duelist's own order, and returns how many cards the operation may use.
 	// Outside team play it changes nothing and returns the whole count.
-	size_t team_deck_available(uint8_t team, uint8_t location, bool bottom = false);
+	size_t team_deck_available(uint8_t team, uint8_t location, bool bottom = false, uint8_t duelist = DUELIST_ANY);
 	bool has_separate_pzone(uint8_t p) const;
 	uint32_t get_pzone_zones_flag() const;
 	uint8_t get_pzone_index(uint8_t seq, uint8_t p) const;

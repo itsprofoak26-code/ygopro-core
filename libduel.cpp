@@ -877,8 +877,8 @@ LUA_STATIC_FUNCTION(GetChainMaterial) {
 	interpreter::pushobject(L, eset[0]);
 	return 1;
 }
-// Team play: before cards move from the GY/banished into a team's hand or Deck, ask which duelist
-// of that team gets them (unless one was chosen). `playerid` PLAYER_NONE means each card's owner.
+// Team play: cards that come back go to their owner duelist. Another team's cards, taken from the
+// GY/banished into this team's hand, have no owner here: ask which duelist gets them (unless one was chosen).
 static void team_ask_for_pile_cards(duel* pduel, lua_State* L, uint8_t playerid) {
 	auto& field = *pduel->game_field;
 	if(!field.is_team_play())
@@ -888,7 +888,7 @@ static void team_ask_for_pile_cards(duel* pduel, lua_State* L, uint8_t playerid)
 		if(!(pcard->current.location & (LOCATION_GRAVE | LOCATION_REMOVED)))
 			return;
 		const uint8_t team = playerid == PLAYER_NONE ? pcard->owner : playerid;
-		if(field.is_team(team) && !asked[team])
+		if(field.is_team(team) && team != pcard->owner && !asked[team])
 			asked[team] = field.team_ask_before(team);
 	};
 	if(auto [pcard, pgroup] = lua_get_card_or_group(L, 1); pcard)
@@ -1044,6 +1044,43 @@ LUA_STATIC_FUNCTION(ConfirmCards) {
 	field.process_instant_event();
 	return yield();
 }
+// Team play: cards that just went back to several duelists' Decks are put in order Deck by Deck
+static void team_sort_deck(duel* pduel, uint8_t sort_player, uint8_t target_player, uint16_t count, bool bottom) {
+	auto& field = *pduel->game_field;
+	if(field.is_team_play() && field.team_size[target_player] > 1 && field.core.operated_set.size() == count) {
+		const auto& list = field.player[target_player].list_main;
+		const auto& returned = field.core.operated_set;
+		uint16_t per_duelist[TEAM_MAX_DUELISTS]{};
+		auto still_there = [&](auto it, auto end) {
+			// From the top (or bottom): each duelist's returned cards must come before their other cards
+			bool other_seen[TEAM_MAX_DUELISTS]{};
+			uint16_t found = 0;
+			for(; it != end; ++it) {
+				card* pcard = *it;
+				if(pcard->duelist >= TEAM_MAX_DUELISTS)
+					return false;
+				if(returned.find(pcard) == returned.end()) {
+					other_seen[pcard->duelist] = true;
+					continue;
+				}
+				if(other_seen[pcard->duelist])
+					return false;
+				++per_duelist[pcard->duelist];
+				++found;
+			}
+			return found == count;
+		};
+		if(bottom ? still_there(list.begin(), list.end()) : still_there(list.rbegin(), list.rend())) {
+			for(uint8_t d = 0; d < TEAM_MAX_DUELISTS; ++d) {
+				if(per_duelist[d])
+					field.emplace_process<Processors::SortDeck>(sort_player, target_player, per_duelist[d], bottom, d);
+			}
+			return;
+		}
+	}
+	field.team_ask_before(target_player);
+	field.emplace_process<Processors::SortDeck>(sort_player, target_player, count, bottom, static_cast<uint8_t>(DUELIST_ANY));
+}
 LUA_STATIC_FUNCTION(SortDecktop) {
 	check_action_permission(L);
 	check_param_count(L, 3);
@@ -1056,8 +1093,7 @@ LUA_STATIC_FUNCTION(SortDecktop) {
 		return 0;
 	if(count < 1 || count > 64)
 		return 0;
-	pduel->game_field->team_ask_before(target_player);
-	pduel->game_field->emplace_process<Processors::SortDeck>(sort_player, target_player, count, false);
+	team_sort_deck(pduel, sort_player, target_player, count, false);
 	return yield();
 }
 LUA_STATIC_FUNCTION(SortDeckbottom) {
@@ -1072,8 +1108,7 @@ LUA_STATIC_FUNCTION(SortDeckbottom) {
 		return 0;
 	if(count < 1 || count > 64)
 		return 0;
-	pduel->game_field->team_ask_before(target_player);
-	pduel->game_field->emplace_process<Processors::SortDeck>(sort_player, target_player, count, true);
+	team_sort_deck(pduel, sort_player, target_player, count, true);
 	return yield();
 }
 LUA_STATIC_FUNCTION(CheckEvent) {

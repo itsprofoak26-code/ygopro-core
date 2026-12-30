@@ -1297,6 +1297,8 @@ uint32_t field::get_duelist_count(uint8_t playerid, uint8_t location, uint8_t du
 // an effect from one of the team's own cards draws from that card's duelist;
 // anything else draws from the duelist with the most cards left in their Deck.
 // Team play: decide which duelist's hand/Deck/Extra Deck a card joins when it moves.
+// - One of the team's own cards coming back, or leaving the hand for a Deck: always its owner duelist,
+//   whoever was chosen for the rest of the effect.
 // - A duelist was chosen for this move: that duelist.
 // - Moving between private zones of the same team (draw, search, hand to Deck): keep its duelist.
 // - Coming from a shared zone (field, GY, banished) or from the other team: its owner duelist
@@ -1320,13 +1322,18 @@ void field::team_retag(card* pcard, uint8_t playerid, uint8_t location, uint8_t 
 		return;
 	}
 	auto chosen = core.team_dest_duelist[playerid];
+	const bool stays_private = (preloc & PRIVATE) && preplayer == playerid;
+	if(chosen == DUELIST_ANY && pcard->owner == playerid && !(stays_private && location == LOCATION_HAND)) {
+		pcard->duelist = pcard->owner_duelist;
+		return;
+	}
 	if(chosen == DUELIST_ANY)
 		chosen = team_chain_choice(playerid);
 	if(chosen != DUELIST_ANY) {
 		pcard->duelist = chosen;
 		return;
 	}
-	if((preloc & PRIVATE) && preplayer == playerid)
+	if(stays_private)
 		return;
 	pcard->duelist = (playerid == pcard->owner) ? pcard->owner_duelist : 0;
 }
@@ -1607,9 +1614,8 @@ uint8_t field::team_chain_choice(uint8_t team) const {
 }
 bool field::team_choice_needed(const chain& ch, uint8_t team) const {
 	// Category values from CardScripts constant.lua (operation info keys)
-	constexpr uint64_t CAT_TOHAND = 0x8, CAT_TODECK = 0x10, CAT_DECKDES = 0x40, CAT_HANDES = 0x80, CAT_DRAW = 0x10000;
+	constexpr uint64_t CAT_DECKDES = 0x40, CAT_HANDES = 0x80, CAT_DRAW = 0x10000;
 	constexpr uint32_t PRIVATE = LOCATION_HAND | LOCATION_DECK | LOCATION_EXTRA;
-	constexpr uint32_t SHARED_PILES = LOCATION_GRAVE | LOCATION_REMOVED;
 	const uint8_t tp = ch.triggering_player;
 	// A team of one has nobody to choose between
 	if(!is_team(team) || team_size[team] <= 1)
@@ -1627,19 +1633,8 @@ bool field::team_choice_needed(const chain& ch, uint8_t team) const {
 		// Rule 1: an effect activated from a hand/Deck/Extra Deck is already bound to its duelist
 		if(ch.triggering_location & PRIVATE)
 			return false;
-		// Rule 2: draws and milling, and cards added/returned to the hand or Deck from the GY or banished
-		if(hits(CAT_DRAW, for_team) || hits(CAT_DECKDES, for_team))
-			return true;
-		auto from_shared = [&](const optarget& o) {
-			if(o.op_cards) {
-				for(auto* pcard : o.op_cards->container)
-					if((pcard->current.location & SHARED_PILES) && pcard->owner == team)
-						return true;
-				return false;
-			}
-			return for_team(o) && (o.op_param & SHARED_PILES) != 0;
-		};
-		return hits(CAT_TOHAND, from_shared) || hits(CAT_TODECK, from_shared);
+		// Rule 2: draws and milling. Cards that come back need no choice: they go to their owner.
+		return hits(CAT_DRAW, for_team) || hits(CAT_DECKDES, for_team);
 	}
 	// Rule 3: effects on the opposing team's hand or Deck
 	return hits(CAT_HANDES, for_team) || hits(CAT_DRAW, for_team) || hits(CAT_DECKDES, for_team);
@@ -1700,11 +1695,12 @@ uint8_t field::team_deck_duelist(uint8_t team, uint8_t location) const {
 			best = d;
 	return best;
 }
-size_t field::team_deck_available(uint8_t team, uint8_t location, bool bottom) {
+size_t field::team_deck_available(uint8_t team, uint8_t location, bool bottom, uint8_t duelist) {
 	auto& list = location == LOCATION_EXTRA ? player[team].list_extra : player[team].list_main;
 	// The Extra Deck's face-up Pendulums sit at the end of the list; only the face-down part has a "top"
 	const size_t facedown = location == LOCATION_EXTRA ? list.size() - player[team].extra_p_count : list.size();
-	const auto duelist = team_deck_duelist(team, location);
+	if(duelist == DUELIST_ANY)
+		duelist = team_deck_duelist(team, location);
 	if(duelist == DUELIST_ANY)
 		return facedown;
 	auto mine = [duelist](card* pcard) { return pcard->duelist == duelist; };

@@ -718,10 +718,11 @@ struct SortDeck : public Process<false> {
 	uint8_t sort_player;
 	uint8_t target_player;
 	bool bottom;
+	uint8_t duelist; // team play: whose Deck (DUELIST_ANY: the one chosen for the effect)
 	SortDeck(uint16_t step_, uint8_t sort_player_, uint8_t target_player_, uint16_t count_,
-					  bool bottom_) :
+					  bool bottom_, uint8_t duelist_) :
 		Process(step_), count(count_), sort_player(sort_player_), target_player(target_player_),
-		bottom(bottom_) {}
+		bottom(bottom_), duelist(duelist_) {}
 };
 struct RemoveOverlay : public Process<false> {
 	uint16_t min;
