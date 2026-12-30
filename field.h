@@ -394,7 +394,7 @@ struct processor {
 	// Three or four teams
 	uint8_t attacked_team{ PLAYER_NONE };   // the team the current attack is declared on
 	uint8_t attacked_this_turn{ 0 };        // teams attacked this turn (bit = team index)
-	uint8_t battle_tokens[TEAM_SLOTS]{};    // battle token: bit = index of each team whose attack gave it
+	uint8_t battle_tokens[TEAM_SLOTS]{};    // 1 = has a battle token
 	bool team_out[TEAM_SLOTS]{};            // eliminated
 	bool team_surrendered[TEAM_SLOTS]{};    // gave up: loses at the next check, whatever its LP
 	uint8_t team_leaving[TEAM_SLOTS]{};     // has lost (1 LP, 2 no card to draw, 3 card effect), cards still to be removed
@@ -514,7 +514,7 @@ public:
 	bool is_team(uint32_t id) const { return is_multi() ? (id >= TEAM_BASE && id < static_cast<uint32_t>(TEAM_BASE + team_count)) : id <= 1; }
 	// "Every team opposing X", as a script's 1 - X gives it
 	bool is_opposing_set(uint32_t id) const { return is_multi() && id >= OPPOSING_FIRST && id <= OPPOSING_LAST; }
-	uint8_t pass_turn(uint8_t team);             // whose turn is next, ending battle tokens on the way
+	uint8_t pass_turn(uint8_t team) const;       // whose turn is next
 	uint8_t next_team(uint8_t team) const;       // next in turn order still in the duel
 	uint8_t prev_team(uint8_t team) const;       // next to respond: responses go in reverse turn order
 	team_list teams() const { return teams_from(team_id(0)); }
@@ -549,7 +549,7 @@ public:
 	bool can_be_attacked(uint8_t team) const;    // has already had a turn
 	bool can_be_attacked_directly(uint8_t team) const; // no battle token
 	void give_battle_tokens();
-	void expire_battle_tokens(uint8_t attacker);
+	void end_battle_token(uint8_t team);
 	void battle_token_message(uint8_t team);
 	bool check_eliminations();                   // true: the duel is over
 	void eliminate_team(uint8_t team);

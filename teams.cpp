@@ -386,38 +386,24 @@ void field::battle_token_message(uint8_t team) {
 	message->write<uint8_t>(team);
 	message->write<uint8_t>(core.battle_tokens[team] != 0);
 }
-// End of a turn: every team that was attacked is protected until this turn's player's next turn
+// End of a turn: every team that was attacked is protected until its own next End Phase
 void field::give_battle_tokens() {
 	const auto attacked = std::exchange(core.attacked_this_turn, uint8_t{ 0 });
 	for(const uint8_t team : teams()) {
 		if(!(attacked & (1u << team_index(team))))
 			continue;
-		const bool had = core.battle_tokens[team] != 0;
-		core.battle_tokens[team] |= static_cast<uint8_t>(1u << team_index(infos.turn_player));
-		if(!had)
+		if(!std::exchange(core.battle_tokens[team], uint8_t{ 1 }))
 			battle_token_message(team);
 	}
 }
-void field::expire_battle_tokens(uint8_t attacker) {
-	for(const uint8_t team : teams()) {
-		const bool had = core.battle_tokens[team] != 0;
-		core.battle_tokens[team] &= static_cast<uint8_t>(~(1u << team_index(attacker)));
-		if(had && core.battle_tokens[team] == 0)
-			battle_token_message(team);
-	}
+// The turn player's own token ends in their End Phase, whoever gave it
+void field::end_battle_token(uint8_t team) {
+	if(is_team(team) && std::exchange(core.battle_tokens[team], uint8_t{ 0 }))
+		battle_token_message(team);
 }
-// The next team's turn. A token given by a team that is out ends when its turn would have started.
-uint8_t field::pass_turn(uint8_t team) {
-	if(!is_multi())
-		return static_cast<uint8_t>(1 - team);
-	const auto next = next_team(team);
-	for(uint32_t i = 1; i <= team_count; ++i) {
-		const auto passed = team_id((team_index(team) + i) % team_count);
-		expire_battle_tokens(passed);
-		if(passed == next)
-			break;
-	}
-	return next;
+// The next team's turn
+uint8_t field::pass_turn(uint8_t team) const {
+	return is_multi() ? next_team(team) : static_cast<uint8_t>(1 - team);
 }
 
 // ---- Elimination

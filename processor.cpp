@@ -3568,6 +3568,8 @@ bool field::process(Processors::Turn& arg) {
 		//End Phase
 		infos.phase = PHASE_END;
 		core.phase_action = false;
+		if(is_multi())
+			end_battle_token(infos.turn_player);
 		if(is_player_affected_by_effect(infos.turn_player, EFFECT_SKIP_EP)) {
 			arg.step = 18;
 			reset_phase(PHASE_END);
@@ -3614,8 +3616,10 @@ bool field::process(Processors::Turn& arg) {
 		core.quick_f_chain.clear();
 		core.delayed_quick_tmp.clear();
 		arg.step = Processors::restart;
-		if(is_multi())
+		if(is_multi()) {
+			end_battle_token(infos.turn_player); // their whole turn was skipped
 			give_battle_tokens();
+		}
 		arg.turn_player = pass_turn(arg.turn_player);
 		return FALSE;
 	}
