@@ -1047,9 +1047,18 @@ LUA_STATIC_FUNCTION(ConfirmCards) {
 // Team play: cards that just went back to several duelists' Decks are put in order Deck by Deck
 static void team_sort_deck(duel* pduel, uint8_t sort_player, uint8_t target_player, uint16_t count, bool bottom) {
 	auto& field = *pduel->game_field;
-	if(field.is_team_play() && field.team_size[target_player] > 1 && field.core.operated_set.size() == count) {
+	if(field.is_team_play() && (field.team_size[target_player] > 1 || field.is_multi())) {
 		const auto& list = field.player[target_player].list_main;
-		const auto& returned = field.core.operated_set;
+		// Some of the cards may have gone elsewhere: to the Extra Deck, or to another team's Deck
+		const auto returned = field.team_returned_cards(target_player);
+		if(returned.empty()) {
+			size_t others = 0;
+			for(const uint8_t team : field.teams())
+				others += field.team_returned_cards(team).size();
+			// The number counted every team's cards, and this team got none back
+			if(others && others == count)
+				return;
+		}
 		uint16_t per_duelist[TEAM_MAX_DUELISTS]{};
 		auto still_there = [&](auto it, auto end) {
 			// From the top (or bottom): each duelist's returned cards must come before their other cards
@@ -1059,7 +1068,7 @@ static void team_sort_deck(duel* pduel, uint8_t sort_player, uint8_t target_play
 				card* pcard = *it;
 				if(pcard->duelist >= TEAM_MAX_DUELISTS)
 					return false;
-				if(returned.find(pcard) == returned.end()) {
+				if(std::find(returned.begin(), returned.end(), pcard) == returned.end()) {
 					other_seen[pcard->duelist] = true;
 					continue;
 				}
@@ -1068,9 +1077,9 @@ static void team_sort_deck(duel* pduel, uint8_t sort_player, uint8_t target_play
 				++per_duelist[pcard->duelist];
 				++found;
 			}
-			return found == count;
+			return found == returned.size();
 		};
-		if(bottom ? still_there(list.begin(), list.end()) : still_there(list.rbegin(), list.rend())) {
+		if(!returned.empty() && returned.size() <= count && (bottom ? still_there(list.begin(), list.end()) : still_there(list.rbegin(), list.rend()))) {
 			for(uint8_t d = 0; d < TEAM_MAX_DUELISTS; ++d) {
 				if(per_duelist[d])
 					field.emplace_process<Processors::SortDeck>(sort_player, target_player, per_duelist[d], bottom, d);
@@ -2409,6 +2418,19 @@ LUA_STATIC_FUNCTION(GetFieldGroupCount) {
  * \param playerid, count
  * \return Group
  */
+// Team play: scripts put cards back on top of the Deck and then take them from there again, to place them
+// on the bottom. Those are the cards meant: nobody is asked whose Deck it is.
+static bool team_returned_group(lua_State* L, duel* pduel, uint8_t playerid) {
+	auto& field = *pduel->game_field;
+	const auto count = lua_get<uint32_t>(L, 2);
+	if(!count || !lua_isyieldable(L) || !field.team_choice_pending(playerid))
+		return false;
+	const auto cards = field.team_returned_top(playerid, count);
+	if(cards.empty())
+		return false;
+	interpreter::pushobject(L, pduel->new_group(cards.begin(), cards.end()));
+	return true;
+}
 static int32_t team_decktop_group(lua_State* L, duel* pduel, uint8_t playerid) {
 	const auto available = pduel->game_field->team_deck_available(playerid, LOCATION_DECK);
 	auto& main = pduel->game_field->player[playerid].list_main;
@@ -2423,6 +2445,8 @@ LUA_STATIC_FUNCTION(GetDecktopGroup) {
 	auto playerid = lua_get_player(L, 1);
 	if(!pduel->game_field->is_team(playerid))
 		return 0;
+	if(team_returned_group(L, pduel, playerid))
+		return 1;
 	// Team play: ask whose Deck before taking any card from it (Pot of Duality takes the top
 	// cards before revealing them). Not in activation checks, which cannot wait for an answer.
 	if(lua_isyieldable(L) && pduel->game_field->team_ask_before(playerid))
@@ -3103,7 +3127,8 @@ LUA_STATIC_FUNCTION(SetOperationInfo) {
 		opt.op_cards = pduel->new_group(pobj);
 		// spear creting and similar stuff, they set CATEGORY_SPECIAL_SUMMON with PLAYER_ALL to increase the summon counters
 		// and the core always assume the group is exactly 2 cards
-		if(cate == 0x200 && playerid == PLAYER_ALL && opt.op_cards->container.size() != 2)
+		if(cate == 0x200 && playerid == PLAYER_ALL && opt.op_cards->container.size() != 2
+		   && !(pduel->game_field->is_multi() && opt.op_cards->container.size() > 2)) // one for each team
 			lua_error(L, "Called Duel.SetOperationInfo with CATEGORY_SPECIAL_SUMMON and PLAYER_ALL but the group size wasn't exactly 2.");
 		opt.op_cards->is_readonly = true;
 	}

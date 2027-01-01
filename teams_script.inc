@@ -102,13 +102,22 @@ end
 
 -- "Your opponent chooses": each opposing team chooses among its own cards; if the choice is among
 -- the user's cards, one opposing team chooses
-local select_matching=Duel.SelectMatchingCard
-Duel.SelectMatchingCard=function(...)
-	local sel,_,self,_,loc2=...
-	if not is_set(sel) or not rawequal(sel,self) or loc2~=0 then return select_matching(...) end
-	local args,res=table.pack(...),nil
-	for _,team in ipairs(teams_in(sel)) do res=combine.group(res,select_matching(swapped(args,sel,team))) end
-	return res or Group.CreateGroup()
+for _,name in ipairs{"SelectMatchingCard","SelectTarget"} do
+	local orig=Duel[name]
+	Duel[name]=function(...)
+		local sel,_,self,loc1,loc2=...
+		if not is_set(sel) then return orig(...) end
+		local args=table.pack(...)
+		if loc1==0 and loc2~=0 and not is_set(self) and self==1-sel then
+			-- The same cards, written from the user's side
+			args[3],args[4],args[5]=sel,loc2,0
+		elseif not rawequal(sel,self) or loc2~=0 then return orig(...) end
+		local res
+		for _,team in ipairs(teams_in(sel)) do
+			res=combine.group(res,orig(swapped(args,sel,team)))
+		end
+		return res or Group.CreateGroup()
+	end
 end
 -- The cards of a group by controlling team; nil unless there are several, all of them opposing
 local function by_team(g,p)
@@ -127,12 +136,55 @@ local function by_team(g,p)
 	if #order<2 then return nil end
 	return order,parts
 end
+-- The only opposing team with cards in the group, or else the set itself
+local function concerned(g,p)
+	local found
+	local tc=g:GetFirst()
+	while tc do
+		local team=tc:GetControler()
+		if team==p then
+			if found and found~=team then return p end
+			found=team
+		end
+		tc=g:GetNext()
+	end
+	return found or p
+end
+for _,name in ipairs{"SelectWithSumEqual","SelectWithSumGreater"} do
+	local orig=Group[name]
+	Group[name]=function(g,sel,...)
+		if is_set(sel) then sel=concerned(g,sel) end
+		return orig(g,sel,...)
+	end
+end
+local select_unselect=Group.SelectUnselect
+Group.SelectUnselect=function(g,picked,sel,...)
+	if is_set(sel) then
+		local all=g
+		if picked then all=combine.group(g,picked) end
+		sel=concerned(all,sel)
+	end
+	return select_unselect(g,picked,sel,...)
+end
+-- A question to "your opponent" about targeted cards is for the team that controls them
+for _,name in ipairs{"SelectYesNo","SelectOption","SelectEffect"} do
+	local orig=Duel[name]
+	if orig then
+		Duel[name]=function(p,...)
+			if is_set(p) and Duel.GetCurrentChain()>0 then
+				local g=Duel.GetChainInfo(0,8) -- the targeted cards
+				if g then p=concerned(g,p) end
+			end
+			return orig(p,...)
+		end
+	end
+end
 for _,name in ipairs{"Select","FilterSelect"} do
 	local orig=Group[name]
 	Group[name]=function(g,sel,...)
 		if not is_set(sel) then return orig(g,sel,...) end
 		local order,parts=by_team(g,sel)
-		if not order then return orig(g,sel,...) end
+		if not order then return orig(g,concerned(g,sel),...) end
 		local res=Group.CreateGroup()
 		for _,team in ipairs(order) do
 			local part=orig(parts[team],team,...)
@@ -176,6 +228,27 @@ end
 local function acting(p,sumplayer)
 	if is_set(sumplayer) or not sumplayer then return 1-p end
 	return sumplayer
+end
+-- "To your opponent's hand/Deck": their own cards go back to whoever owns them; the user chooses who gets
+-- any other card
+for _,name in ipairs{"SendtoHand","SendtoDeck","SendtoExtraP"} do
+	local orig=Duel[name]
+	Duel[name]=function(target,p,...)
+		if not is_set(p) then return orig(target,p,...) end
+		local user=1-p
+		local function theirs(card) return card:GetOwner()==p end
+		local function anyone() return true end
+		if not target.GetFirst then
+			if theirs(target) then return orig(target,nil,...) end
+			return orig(target,receiver(user,target,p,anyone),...)
+		end
+		local back=target:Filter(theirs,nil)
+		if #back==#target then return orig(target,nil,...) end
+		local given=target:Filter(function(card) return not theirs(card) end,nil)
+		local team=receiver(user,given:GetFirst(),p,anyone)
+		if #back==0 then return orig(target,team,...) end
+		return orig(back,nil,...)+orig(given,team,...)
+	end
 end
 local function monster_zone(team) return Duel.GetLocationCount(team,LOCATION_MZONE)>0 end
 local special_summon=Duel.SpecialSummon
@@ -660,6 +733,15 @@ function s.checkop()
 		if Duel.GetFieldGroupCount(team,LOCATION_MZONE,0)>0 then left[#left+1]=team end
 	end
 	Duel.Win(#left==1 and left[1] or PLAYER_NONE,WIN_REASON_LAST_TURN)
+end
+]],
+	["c43434803.lua"]=[[
+function s.operation(e)
+	for tc in Duel.GetTargetCards(e):Iter() do
+		local p=tc:GetControler()
+		Duel.SpecialSummonStep(tc,0,p,p,false,false,POS_FACEDOWN_DEFENSE)
+	end
+	Duel.SpecialSummonComplete()
 end
 ]],
 	["c25964547.lua"]=[[

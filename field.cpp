@@ -1758,6 +1758,38 @@ bool field::team_ask_before(uint8_t team) {
 	emplace_process<Processors::TeamChooseDuelist>(team);
 	return true;
 }
+// The cards the last operation put back into this team's Deck
+card_vector field::team_returned_cards(uint8_t team) const {
+	card_vector cards;
+	for(auto& pcard : core.operated_set) {
+		if(pcard->current.location == LOCATION_DECK && pcard->current.controler == team && pcard->sendto_param.location == LOCATION_DECK)
+			cards.push_back(pcard);
+	}
+	return cards;
+}
+// The top `count` cards, if the last operation placed them there: of one duelist's Deck, or all it returned
+card_vector field::team_returned_top(uint8_t team, uint32_t count) {
+	auto& list = player[team].list_main;
+	auto returned = team_returned_cards(team);
+	returned.erase(std::remove_if(returned.begin(), returned.end(), [](card* pcard) { return pcard->sendto_param.sequence != 0; }), returned.end());
+	card_vector on_top;
+	for(uint8_t d = 0; d < team_size[team]; ++d) {
+		card_vector run;
+		for(auto it = list.rbegin(); it != list.rend(); ++it) {
+			if((*it)->duelist != d)
+				continue;
+			if(std::find(returned.begin(), returned.end(), *it) == returned.end())
+				break;
+			run.push_back(*it);
+		}
+		if(run.size() >= count) {
+			team_deck_available(team, LOCATION_DECK, false, d);
+			return card_vector(list.end() - count, list.end());
+		}
+		on_top.insert(on_top.end(), run.begin(), run.end());
+	}
+	return on_top.size() == count ? on_top : card_vector{};
+}
 uint8_t field::team_deck_duelist(uint8_t team, uint8_t location) const {
 	if(!is_team_play() || !is_team(team))
 		return DUELIST_ANY;

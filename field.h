@@ -620,6 +620,8 @@ public:
 	bool team_choice_pending(uint8_t team) const;
 	// If so, queue the choice (it runs before the next queued unit). Returns true if queued.
 	bool team_ask_before(uint8_t team);
+	card_vector team_returned_cards(uint8_t team) const;
+	card_vector team_returned_top(uint8_t team, uint32_t count);
 	// If the cards that triggered a chain link are in one duelist's hand/Deck/Extra Deck, that
 	// duelist is that team's choice (no prompt; announced to everyone)
 	void team_choose_from_event(chain& ch);
