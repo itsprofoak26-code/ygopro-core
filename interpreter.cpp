@@ -235,8 +235,11 @@ bool interpreter::load_script(const char* buffer, int len, const char* script_na
 			if(lua_pcall(current_state, 2, 1, 0) == LUA_OK) {
 				if(const char* text = lua_tolstring(current_state, -1, &size)) {
 					adapted.assign(text, size);
-					buffer = adapted.data();
-					len = static_cast<int>(size);
+					// A script that could not be adapted is used as it is
+					if(luaL_loadbuffer(current_state, adapted.data(), adapted.size(), script_name) == LUA_OK) {
+						buffer = adapted.data();
+						len = static_cast<int>(size);
+					}
 				}
 			} else
 				pduel->handle_message(lua_get_string_or_empty(current_state, -1), OCG_LOG_TYPE_ERROR);
