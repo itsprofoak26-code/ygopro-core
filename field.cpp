@@ -1417,6 +1417,21 @@ uint8_t field::team_pick_user(uint8_t team, card* pcard, bool from_private, uint
 	}
 	return user;
 }
+// Team play: the Battle Phase is shared, so what restricts it or the attacks in it binds the whole team
+bool field::team_is_battle_lock(const effect* peffect) {
+	switch(peffect->code) {
+	case EFFECT_CANNOT_ATTACK:
+	case EFFECT_CANNOT_ATTACK_ANNOUNCE:
+	case EFFECT_CANNOT_DIRECT_ATTACK:
+	case EFFECT_CANNOT_BP:
+	case EFFECT_SKIP_BP:
+	case EFFECT_CANNOT_M2:
+	case EFFECT_SKIP_M2:
+		return true;
+	default:
+		return false;
+	}
+}
 // Team play: is this effect (about to be registered to a player) a restriction on that player only?
 bool field::team_is_lock(const effect* peffect) const {
 	if(!is_team_play() || (peffect->type & EFFECT_TYPE_ACTIONS) || !(peffect->type & EFFECT_TYPE_FIELD))
@@ -1443,9 +1458,6 @@ bool field::team_is_lock(const effect* peffect) const {
 		}
 	}
 	switch(peffect->code) {
-	case EFFECT_CANNOT_ATTACK:
-	case EFFECT_CANNOT_ATTACK_ANNOUNCE:
-	case EFFECT_CANNOT_DIRECT_ATTACK:
 	case EFFECT_CANNOT_TRIGGER:
 	case EFFECT_CANNOT_TO_HAND:
 	case 51476410: // Clock Lizard check, always paired with an Extra Deck restriction
@@ -1612,7 +1624,7 @@ void field::announce_conditions() {
 		{ EFFECT_SKIP_TURN, 15 }, { EFFECT_CHANGE_DAMAGE, 16 }, { EFFECT_NO_EFFECT_DAMAGE, 16 }, { EFFECT_REFLECT_DAMAGE, 16 },
 		{ EFFECT_REVERSE_DAMAGE, 16 }, { EFFECT_AVOID_BATTLE_DAMAGE, 17 }, { EFFECT_CHANGE_BATTLE_DAMAGE, 17 },
 		{ EFFECT_TO_GRAVE_REDIRECT, 18 }, { EFFECT_SPSUMMON_COUNT_LIMIT, 19 }, { EFFECT_HAND_LIMIT, 20 }, { EFFECT_CANNOT_RELEASE, 21 },
-		{ EFFECT_CANNOT_TRIGGER, 22 }, { EFFECT_DISABLE, 23 }, { EFFECT_REVERSE_RECOVER, 24 },
+		{ EFFECT_CANNOT_TRIGGER, 22 }, { EFFECT_DISABLE, 23 }, { EFFECT_REVERSE_RECOVER, 24 }, { EFFECT_CANNOT_DIRECT_ATTACK, 25 },
 	};
 	constexpr uint8_t IN_PART = 0x80; // only for some cards, or only in some cases
 	std::set<std::tuple<uint8_t, uint32_t, uint64_t>> now[TEAM_SLOTS];

@@ -600,6 +600,7 @@ public:
 	uint8_t team_user(uint8_t team) const;
 	uint8_t team_pick_user(uint8_t team, card* pcard, bool from_private, uint8_t actor) const;
 	bool team_is_lock(const effect* peffect) const;
+	static bool team_is_battle_lock(const effect* peffect);
 	bool team_has_lock(uint8_t team, uint8_t duelist) const;
 	uint8_t team_card_mask(uint8_t team, card* pcard, bool with_user) const;
 	bool team_lock_allows(uint8_t team, uint8_t duelist, card* pcard, uint32_t sumtype);

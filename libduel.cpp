@@ -140,7 +140,7 @@ LUA_STATIC_FUNCTION(RegisterEffect) {
 				peffect->team_lock |= chains.back().team_helpers;
 				peffect->team_lock_chain = chains.back().chain_id;
 			}
-		} else if(!peffect->is_flag(EFFECT_FLAG_OATH)) {
+		} else if(!peffect->is_flag(EFFECT_FLAG_OATH) && !game_field->team_is_battle_lock(peffect)) {
 			for(const uint8_t team : game_field->teams())
 				peffect->team_duelist[team] = game_field->team_scope(team);
 		}
@@ -4285,11 +4285,12 @@ LUA_STATIC_FUNCTION(GetActivityCount) {
 	auto top = lua_gettop(L);
 	int32_t retct = static_cast<int32_t>(lua_istable(L, 2) ? lua_rawlen(L, 2) : top - 1);
 	luaL_checkstack(L, retct, nullptr);
-	// Team play: "the turn you activate this" looks at what the duelist using the card did
+	// Team play: "the turn you activate this" looks at what the duelist using the card did.
+	// Attacks count for the whole team, like the restrictions on them (team_is_battle_lock)
 	const auto user = pduel->game_field->team_user(playerid);
 	lua_iterate_table_or_stack(L, 2, top, [L, &core = pduel->game_field->core, playerid, user]() -> int {
 		auto activity_type = static_cast<ActivityType>(lua_get<uint8_t>(L, -1));
-		if(user < 3 && activity_type >= ACTIVITY_SUMMON && activity_type <= ACTIVITY_ATTACK) {
+		if(user < 3 && activity_type >= ACTIVITY_SUMMON && activity_type < ACTIVITY_ATTACK) {
 			lua_pushinteger(L, core.team_activity[playerid][user][activity_type]);
 			return 1;
 		}
@@ -4351,7 +4352,7 @@ LUA_STATIC_FUNCTION(GetCustomActivityCount) {
 		const auto user = pduel->game_field->team_user(playerid);
 		if(!pduel->game_field->is_team(playerid))
 			playerid = pduel->game_field->team_id(0);
-		val = (user < 3 && activity_type != ACTIVITY_CHAIN)
+		val = (user < 3 && activity_type != ACTIVITY_CHAIN && activity_type != ACTIVITY_ATTACK)
 			? it->second.duelist_amount[playerid][user] : it->second.player_amount[playerid];
 	}
 	lua_pushinteger(L, val);
